@@ -31,7 +31,9 @@ def world(tmp_path):
     cache.mkdir()
     rows = []
     for pid in ("P1", "P2"):
-        vol = np.random.default_rng(abs(hash(pid)) % 1000).normal(size=(48, 48, 48))
+        # Seeded by the patient number. `hash(pid)` is salted per process, so
+        # this fixture was a different volume on every run.
+        vol = np.random.default_rng(int(pid[1:])).normal(size=(48, 48, 48))
         vol[22:26, 22:26, 22:26] += 6.0            # something to find
         np.save(cache / f"{pid}.npy", vol.astype(np.float32))
         for tooth, feasible, reason in ((36, 0.0, "height_nerve"), (37, 1.0, "ok")):

@@ -135,7 +135,7 @@ class TestWhatItRefusesToDo:
         assert "results_localization.csv" in absent
         assert "results_ablations.csv" in absent
         assert "results_faithfulness.csv" not in absent
-        assert "localization" not in summary.data, "nothing is filled in for a file that is absent"
+        assert "localisation" not in summary.data, "nothing is filled in for a file that is absent"
 
     def test_a_blank_results_file_costs_its_own_table_and_no_other(self, folder):
         """What `--randomization-cases 0` wrote before v3.11.0: a file with no header."""

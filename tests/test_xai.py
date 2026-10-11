@@ -372,7 +372,7 @@ def test_frozen_parameters_still_allow_every_method(frozen, volume):
     """The autograd graph must hang off the input.
 
     Attribution needs gradients to reach the input, which requires the INPUT to
-    have requires_grad -- not the 9.15M parameters. Grad-CAM and gradient-rollout
+    have requires_grad -- not the parameters. Grad-CAM and gradient-rollout
     call .backward() on the volume directly, so if they silently depended on the
     weights requiring grad, freezing them would raise "does not require grad".
     """

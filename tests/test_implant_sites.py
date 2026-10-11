@@ -135,6 +135,15 @@ class TestMeasureSite:
         assert out.limiting_structure in ("nerve", "bone_extent")
         assert np.isfinite(out.available_height_mm)
 
+    def test_the_height_is_the_distance_from_the_crest_to_the_canal_roof(self):
+        """The number itself. The test above only asks for a finite one."""
+        m = blank()
+        m[12:28, 15:25, 40:70] = LOWER_JAW       # crest at z = 69
+        m[18:22, 18:22, 50:54] = IAC[0]          # canal roof at z = 53
+        out = measure_site(m, (20, 20, 0), "lower", SPACING)
+        assert out.limiting_structure == "nerve"
+        assert out.available_height_mm == pytest.approx((69 - 53) * SPACING[2])
+
     def test_absent_canal_reports_bone_extent_not_zero(self):
         """No canal is not zero height -- anterior mandible has no canal above
         it and is the tallest bone in the jaw."""
