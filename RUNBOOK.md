@@ -24,7 +24,7 @@ millimetre outputs and the thresholds in the config. That is deliberate: the
 revising it is a re-score rather than five folds of retraining. `train.py`
 prints the whole threshold sweep.
 
-It is a 3D Vision Transformer written from scratch, plus eight explainability
+It is a 3D Vision Transformer written from scratch, plus seven explainability
 methods also written from scratch. Explanations are scored against the inferior
 alveolar canal: if the model says *"not feasible, nerve too close"*, we check
 whether the explanation actually points at the nerve.
@@ -248,10 +248,10 @@ Section 6 packs all three with one command, after checking that the app will
 accept every checkpoint. **Read section 6 before you start**, not when you
 finish: it is what decides whether the run was worth its cost.
 
-**Every command in this section has been run end to end, in this order, at this
-version** -- on the fourteen scans a laptop holds, one epoch per fold, with each
-command's own exit code recorded: 31 commands for starting point B, all exit 0,
-27 minutes. Picking up a half-finished folder was rehearsed too, which is what
+**Every command in this section has been run end to end, in this order, with
+each command's own exit code recorded** -- at v3.11.0, on the fourteen scans the
+laptop then held, one epoch per fold: 31 commands for starting point B, all exit
+0, 27 minutes. Picking up a half-finished folder was rehearsed too, which is what
 starting point A below is: a folder written by the v3.4.0 code itself, 33
 commands, every exit code the expected one. Each archive
 was verified on the receiving side; one was loaded into the app, which analysed
@@ -259,6 +259,20 @@ a real scan with its mask and without and explained a site at the configured
 settings. So the sequence is known to run and the files are known to fit; what
 a laptop cannot tell you is how long each step takes at full size, and where
 this page gives a duration it says where the figure came from.
+
+**It was rehearsed again at v3.13.0**, after five of these scripts changed
+(`REPORT.md` C8r): fifteen patients, one epoch, from the labels and cache
+already on the laptop, so 4a and 4b were not part of it. 31 commands in 22
+minutes: the five folds, a resumed fold scored with `--test`, pooling, all of
+4d and 4e, one localiser fold with its cache and evaluation, the summary, the
+pack, `--verify`, the summary of what was unpacked, and `--from-predictions`.
+**29 exit 0 and 2 exit 1, as they should**: `--calibration-only` on folds 2 and
+3, where a one-epoch model's validation split has no calibration minimum. The
+script says so in one line and writes no `calibration.json`, and the pack
+command lists those two files as `MISSING`. A fold trained properly calibrates;
+if one of yours does not, that line is the reason, and the app will show that
+fold as uncalibrated. The archive -- 65 files, 330 MB, 0 problems -- verified
+with every checksum matching.
 
 ### Which of two starting points you are at
 
@@ -348,12 +362,19 @@ exceptions and one addition (`REPORT.md` C8q has the tables):
 | **Randomisation at `cls_token`** | **Mismatched.** The report prints each method's mean beside an interval that is around its median; for attention rollout the mean, -0.258, lies outside that interval [-0.366, -0.274]. Quote the median, -0.333. The ordering is unaffected |
 | **The mean-baseline faithfulness run** | **Resolved.** It was `--baseline mean --absolute-change`, a flag on the collaborator's branch (commit `f4dbae9`) that scores `|f(perturbed) - f(full input)|`: this repository's `--score deviation` with the sign reversed. So deletion AUC is better HIGHER and insertion AUC better LOWER. Compared on the same 200 cases, GradientSHAP is separated from every other method on both; Integrated Gradients is second on insertion; the two token-resolution methods are last |
 
-Localisation, the geometric baseline and the ceiling control are as reported
-(Grad-CAM 1.92, attention rollout 1.60, Integrated Gradients 1.45, GradientSHAP
-0.69; height MAE 6.60 mm against a floor of 7.05). Compared on the same cases,
-Grad-CAM leads attention rollout by 0.23 [0.01, 0.40], which does not survive
-allowing for the six comparisons made: still no best localiser. The ceiling
-control's script is not in this repository yet.
+Localisation and the ceiling control reproduce as reported (Grad-CAM 1.92,
+attention rollout 1.60, Integrated Gradients 1.45, GradientSHAP 0.69). Compared
+on the same cases, Grad-CAM leads attention rollout by 0.23 [0.01, 0.40], which
+does not survive allowing for the six comparisons made: still no best
+localiser. The ceiling control's script is not in this repository yet.
+
+**Two of those rows were then found to rest on a fault in the script that made
+them** (`REPORT.md` C8r), on 12 October:
+
+| | |
+|---|---|
+| **GradientSHAP's localisation row** | Made at 24 samples; the config asks for 200 (4d). Re-run here on the August checkpoint and the same 189 cases at 200: **0.649 [0.610, 0.703]** against 0.686 [0.623, 0.773], no hit where there had been one, and every ordering as it was. The rows are `results_localization_shap200.csv`. The finding stands at the right setting; the number to quote is the new one |
+| **The geometric baseline** | "Height MAE 6.60 mm against a floor of 7.05" divided by the floor of sites the baseline never measured. On the 252 it did, the floor is 5.72 and the ViT's error 3.31 (4e). Its feasibility sweep had never run |
 
 ### 4a. Measure every site — about 30 min, CPU only
 
@@ -428,8 +449,10 @@ rather than guessing.
   `unable to allocate shared memory`. PyTorch's `file_system` sharing strategy
   does **not** help; it still routes through `/dev/shm` on Linux. Use
   `--num-workers 0`.
-- That costs almost nothing here, because augmentation is disabled for the site
-  task and the loader only slices a memory-mapped array. Measured: GPU bursting
+- That costs almost nothing here, because the two slow augmentations -- the
+  mirror and the rotation -- are off for the site task (`configs/sites.yaml`);
+  what is left is a shift and intensity changes on a patch sliced from a
+  memory-mapped array. Measured: GPU bursting
   to 97% then idling, CPU 96.5% idle — the bottleneck is disk. Epoch time fell
   118 s to 83 s as the page cache warmed.
 - **A stopped pod restarts into a new container.** `/workspace` persists;
@@ -476,6 +499,9 @@ Then pool them, so every case is predicted once by a model that never saw it:
 python scripts/pool_cv.py --config configs/sites.yaml --folds 5
 ```
 
+On a card too small for the training batch, add `--batch-size 8`; it changes
+memory and nothing else.
+
 It writes `artifacts_sites/cv_pooled_metrics.json` and `cv_predictions.csv`.
 Besides the pooled AUROC, the json holds the pooled millimetre errors with a
 patient-clustered interval on each MAE, and **feasibility agreement at the
@@ -493,27 +519,39 @@ documented because it exists, not because anything is waiting on it.
 ### 4d. Explainability
 
 Sample sizes come from the `xai:` block in `configs/sites.yaml` — 200 cases, 200
-GradientSHAP samples, 30 randomisation cases. **Do not pass `--n-cases` or
-`--shap-samples` to shrink them**; those are the sizes that make a claim.
-GradientSHAP at 24 samples measured a relative standard error of 0.5689, which
-is not a result, and `run_xai` will warn you if it drops below 128.
+GradientSHAP samples, 256 Integrated Gradients steps, 30 randomisation cases.
+**Do not pass `--n-cases` or `--shap-samples` to shrink them**; those are the
+sizes that make a claim. GradientSHAP at 24 samples measured a relative standard
+error of 0.5689, which is not a result; `run_xai.py` and `run_localization.py`
+warn if it drops below 128, and `summarise_results.py` says so beside a
+localisation table made under it.
+
+**Until v3.13.0 only two of the five scripts read that block.** `run_xai.py` and
+`run_faithfulness.py` did. `run_localization.py` had the number 24 written into
+it, and `run_adaptive.py` and `make_figures.py` built the ensemble with no
+settings at all, which is GradientSHAP at 24 samples again. So the August
+localisation row for GradientSHAP is a 24-sample row -- re-running it at 24 on
+the August checkpoint returns it to the last digit -- and so would have been any
+ablation or figure. All five now build the ensemble through one function,
+`runner.ensemble_options`, and write `shap_samples` and `ig_steps` into their
+rows; `summarise_results.py` reads a localisation file without those columns as
+made at 24.
 
 Budget from a measured rate: faithfulness ran **47 s per case on CPU** at smoke
 scale, so 200 cases is ~2.6 h on CPU and considerably less on the GPU. Every
 script now logs `N/M cases done` with a per-case time, so you can extrapolate
 after the first case rather than guessing.
 
-**Re-run this one even if nothing else needs re-running.** `REPORT.md` §C9 is
-measured on the real model with the rebuild fix in place, but the CSV it came
-from wrote **case** ids into a column named `patient_id`, so the
-"patient-clustered" bootstrap was a row bootstrap — 30 randomisation cases from
-14 patients, all counted as 30 independent draws. §C8j has the whole story.
-
-The fix is in `run_faithfulness.py`, which now writes `case_id` and a real
-`patient_id`, and `clustered_ci` refuses a grouping column that carries case
-ids. **The intervals in §C9 were recomputed by splitting the case id**, which is
-correct but is not the same as the pipeline producing them. This re-run makes
-the file match the claim.
+**What the held rows are clustered on.** The first fold-0 files wrote **case**
+ids into a column named `patient_id`, so a "patient-clustered" bootstrap was a
+row bootstrap: 30 randomisation cases from 14 patients, counted as 30
+independent draws (`REPORT.md` C8j). `run_faithfulness.py` has written `case_id`
+and a real `patient_id` since v3.3.0, and `clustered_ci` refuses a grouping
+column that carries case ids. The randomisation rows that came back on
+11 October are in the new form. The faithfulness and agreement rows of that run
+are still in the old one; `summarise_results.py` takes the patient from the part
+before `#` and says that it did. A re-run at the current code writes every file
+in the new form.
 
 `--only-randomization` re-runs the cascade alone, about an hour:
 
@@ -599,8 +637,7 @@ their own names, so neither replaces the other's rows.
 It can run on a laptop, or on the box while folds train, and costs no GPU time.
 
 **The geometric baseline.** A threshold-and-measure estimator scored through the
-same `regression_metrics` and `threshold_sensitivity` as the model, so the two
-tables compare row for row:
+same `regression_metrics` and `threshold_sensitivity` as the model:
 
 ```bash
 python scripts/run_geometric_baseline.py --config configs/sites.yaml --fold 0 --split val
@@ -611,6 +648,23 @@ because the ground-truth labels come from the mask, and an estimator that read
 the mask too would reproduce them and prove nothing. If it lands near the ViT,
 the architecture argument is over; better to know before writing results around
 it.
+
+**It declines most sites, so read it on the sites it answers.** On fold 0's test
+split it measured 252 of 1,355, and only 27 of the 138 that need an implant.
+Those 252 are not a sample of the rest: their own no-information floor is
+5.72 mm for height, against 7.05 mm over all 1,355. Until v3.13.0 the script
+divided by the second, and "6.60 mm, 0.94 of its floor" is what every document
+then said. On its own sites it is 6.60 against 5.72, **1.15 of the floor**, and
+the ViT's error on the same 252 sites is 3.31 mm; for width, 6.68 against 4.28
+(1.56) where the ViT has 2.65. Feasibility agreement there is 0.50 [0.43, 0.59]
+for the baseline and 0.65 [0.58, 0.72] for the ViT. The script now prints the
+floor of the sites it measured, with the other beside it, and
+`summarise_results.py` does the same.
+
+Its feasibility sweep is new in v3.13.0 as well. The script read its thresholds
+from a config key that has never existed, found none, and skipped the sweep
+without a word: the August json holds `"threshold_sensitivity": []`. `n` in
+that table is the sites both the mask and the estimator could measure.
 
 **The deletion/insertion diagnosis.** The fold-0 run put all four methods within
 0.013 of each other, with deletion roughly equal to insertion, which is what a
@@ -630,8 +684,10 @@ python scripts/run_faithfulness.py --config configs/sites.yaml --checkpoint arti
 `--score deviation` integrates distance from the full-input prediction instead
 of the raw output, because a millimetre head is not a confidence and has no
 reason to fall when evidence is removed. The second line changes the baseline
-alone, which is the case the August column most likely was (see "one question
-that was not" above). Both settings are written into every row, and `--tag`
+alone. The August column was neither: it was `--baseline mean --absolute-change`
+on the collaborator's branch, which is `--score deviation` with the sign
+reversed (the table under "What was already settled" has it). Both settings are
+written into every row, and `--tag`
 puts each run in files of its own (4d), so the default run from 4d is still
 there beside them and the three can never be confused.
 
@@ -724,9 +780,9 @@ python -c "import json;d=json.load(open('artifacts_sites/calibration/calibration
 **A `calibration.json` from before v3.8.1 holds a temperature short of its
 optimum.** The fit took 200 steps of 1% and stopped 10-20% short in log T,
 always on the side of T = 1 -- measured against the exact minimum on logits
-miscalibrated by a known factor. Fold 0's recorded 1.2566 would be about 1.30
-by that shortfall; it has not been recomputed, because the validation logits
-are not held. Which cases the gate escalates does not change -- with one binary
+miscalibrated by a known factor. Fold 0's recorded 1.2566 was predicted to be about 1.30
+by that shortfall, and it is: refitted on 11 October from the August
+checkpoint, 1.3008. Which cases the gate escalates does not change -- with one binary
 head the ordering of the margins is the same at any temperature. What changes
 is the temperature itself, `ece_after`, and every calibrated probability shown.
 Re-running `run_adaptive.py` refits it.
@@ -780,10 +836,14 @@ intervals are the claim.
 
 **The reported statistic is the MEDIAN**, which is `clustered_ci`'s default, and
 it is not incidental. Recomputing the randomisation table with the sample mean
-instead moves every point estimate and, on the fold-0 data, reverses whether the
-two least faithful methods are separated at all -- they overlap by 0.0002 under
-the median in every bootstrap seed, and separate by about 0.066 under the mean
-in every seed.
+instead moves every point estimate: in the rows of the 30-31 August run,
+attention rollout is -0.333 at the median and -0.258 at the mean, and that mean
+lies outside the median's interval. In the first fold-0 file it also decided
+whether the two least faithful methods were separated at all -- they overlapped
+by 0.0002 under the median and separated by about 0.066 under the mean. In the
+30-31 August rows every adjacent pair is separated under either statistic, the
+top two by 0.02 on 14 patients, which is a likely ordering and not an
+established one. Both files are held; say which one a figure comes from.
 
 Two things follow. Quote the statistic beside the number, because a reader
 cannot recover it from the table. And **do not reimplement this bootstrap.** Call
@@ -843,7 +903,7 @@ companion is not found.
 | File, beside `cv_fold<k>/best.pt` | Written by | What the app does with it | Without it |
 |---|---|---|---|
 | `best.pt` | `train.py` | The weights, the millimetre standardiser (`target_spec`), the output names and the architecture (`model_config`) | Nothing to load |
-| `best_val_metrics.json` | `train.py`, with the checkpoint | The decision threshold for `needs_implant`, and the validation MAE that decides when a site is "borderline" | No threshold, and no borderline band |
+| `best_val_metrics.json` | `train.py`, with the checkpoint | The decision threshold for `needs_implant`, and the validation MAE that decides when a site is "borderline". The threshold was tuned on the uncalibrated probability; with a `calibration.json` the app shows a calibrated one, so it moves the threshold onto that scale before comparing (0.692 becomes 0.651 for the August fold 0; the Models dialog shows both). The pack command's manifest holds the file's own value | No threshold, and no borderline band |
 | `calibration.json` | `run_adaptive.py` | The temperature for the probability shown, and the confidence gate that routes an explanation | Every result says it is uncalibrated and gated by a default |
 | `artifacts_sites/cv_folds.json` | `train.py`, first fold | Whether an uploaded scan was in that model's training data | Every result says the patient's role is unknown |
 | `localiser_runs/cv_fold<k>/best.pt` | `train_localiser.py` | Finds the sites on a scan with no mask. Carries its own validation error and orientation accuracy | A scan can be analysed only with its mask |
@@ -854,6 +914,12 @@ Three things about those files that are easy to get wrong:
   but the dictionary the training script wrote -- a whole model object, or a
   dictionary with a NumPy number in it -- loads on the machine that made it and
   is refused by the app. The pack command catches this; it cannot repair it.
+  Since v3.13.0 the research scripts refuse such a file too (`--resume`, and
+  every `--checkpoint`): until then, a file the plain-data loader rejected was
+  handed to the unpickling one, which runs whatever the file contains. For a
+  checkpoint you wrote yourself and cannot rewrite, set
+  `CAPSTONE_ALLOW_UNSAFE_CHECKPOINTS=1` for that one command -- never for a file
+  that came from somewhere else.
 - **Send `best.pt`, not `last.pt`.** `best.pt` is the epoch selected on
   validation and the one every companion describes.
 - **Pair by fold.** The localiser for fold k and the site model for fold k have
@@ -963,9 +1029,10 @@ anywhere. `README.md`, "The app", has the rest.
 - **Do not set `target_spacing`.** `null` means native 0.3 mm, which is the whole
   reason for running this on rented hardware.
 - **Do not quote anything produced under `configs/sites_smoke.yaml`.**
-- **Do not send files without packing them.** The August run's results exist
-  today only as a report, because the files were never moved and nothing said
-  which ones mattered. `scripts/pack_handback.py` is one command.
+- **Do not send files without packing them.** The August run's results were
+  only a report for six weeks, and four of its five checkpoints are gone for
+  good, because the files were never moved and nothing said which ones
+  mattered. `scripts/pack_handback.py` is one command.
 - **Do not `torch.save` a checkpoint yourself.** See section 6.
 - **`artifacts/` is a different, superseded task.** Read its `SUPERSEDED.md`. Its
   pooled AUROC of 0.835 answers *"is an implant already present?"*, which is not
