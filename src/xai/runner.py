@@ -485,6 +485,138 @@ def ci_table(frame, value_col: str, group_col: str = "method", **kw):
     return pd.DataFrame(rows).set_index(group_col).sort_values(value_col)
 
 
+# Below this many patients a 95% percentile interval is measurably too narrow:
+# see `paired_table`. Not a cliff -- 6% false separations at 88, 9-10% at 12.
+FEW_PATIENTS = 30
+
+
+def paired_table(frame, value_col: str, group_col: str = "method", case_col: str = "case_id",
+                 patient_col: str = "patient_id", stat=np.median, n_boot: int = 4000,
+                 ci: float = 0.95, seed: int = 1337):
+    """Every pair of methods compared ON THE SAME CASES, patients resampled.
+
+    `ci_table` gives each method its own interval, and two intervals that do not
+    overlap do separate two methods. The converse is false: overlapping
+    intervals are not evidence of a tie, because most of each interval's width
+    is variation BETWEEN CASES that both methods share -- a hard case is hard
+    for every method. Here that variation cancels. One row per pair: `stat` of
+    the per-case difference `a - b`, with an interval from resampling patients
+    and recomputing it.
+
+    Two readings of each interval, because k methods make k(k-1)/2 comparisons
+    and at 95% each, one in twenty separates by chance:
+
+      separated      the `ci` interval excludes zero
+      separated_all  the interval widened for every comparison in this table
+                     (Bonferroni: 1 - (1 - ci) / pairs) still excludes zero
+
+    Only cases scored by EVERY method are compared. Fewer than two patients
+    gives NaN and separates nothing; case ids in the patient column are refused
+    for the reason `clustered_ci` gives.
+
+    HOW FAR TO TRUST `separated`, MEASURED. A percentile bootstrap over few
+    clusters is narrower than its label. On simulated data where the two
+    methods did not differ, 300 datasets a row, the 95% interval excluded zero
+    in 6% of them at 88 patients, 8-9% at 14 and 9-10% at 12 -- median or mean,
+    with or without a patient effect. So near `FEW_PATIENTS` and below, a
+    separation by a thin margin is weaker than it reads; the same holds for
+    every interval `clustered_ci` returns.
+    """
+    keys = frame[patient_col].astype(str)
+    if keys.str.contains(SITE_SEP, regex=False).any():
+        raise ValueError(f"{patient_col!r} holds case ids, not patient ids -- pass a real patient column.")
+    wide = frame.pivot_table(index=[patient_col, case_col], columns=group_col, values=value_col, aggfunc="first")
+    wide = wide[np.isfinite(wide).all(axis=1)]
+    names = list(wide.columns)
+    pairs = [(a, b) for i, a in enumerate(names) for b in names[i + 1:]]
+    patients = wide.index.get_level_values(0).to_numpy()
+    groups = [np.flatnonzero(patients == p) for p in pd.unique(patients)]
+    k = len(groups)
+    resamples = []
+    if k >= 2:
+        rng = np.random.default_rng(seed)
+        resamples = [np.concatenate([groups[i] for i in rng.integers(0, k, k)]) for _ in range(n_boot)]
+    family = 1 - (1 - ci) / max(len(pairs), 1)
+    rows = []
+    for a, b in pairs:
+        diff = (wide[a] - wide[b]).to_numpy(dtype=float)
+        row = {"pair": f"{a} - {b}", "difference": float(stat(diff)) if diff.size else float("nan"),
+               "ci_lo": float("nan"), "ci_hi": float("nan"), "all_lo": float("nan"), "all_hi": float("nan"),
+               "cases": int(diff.size), "patients": k, "separated": False, "separated_all": False}
+        if resamples:
+            draws = np.array([stat(diff[idx]) for idx in resamples])
+            row["ci_lo"], row["ci_hi"] = (float(v) for v in np.percentile(draws, [100 * (1 - ci) / 2, 100 * (1 + ci) / 2]))
+            row["all_lo"], row["all_hi"] = (float(v) for v in
+                                            np.percentile(draws, [100 * (1 - family) / 2, 100 * (1 + family) / 2]))
+            row["separated"] = bool(row["ci_lo"] > 0 or row["ci_hi"] < 0)
+            row["separated_all"] = bool(row["all_lo"] > 0 or row["all_hi"] < 0)
+        rows.append(row)
+    columns = ["difference", "ci_lo", "ci_hi", "all_lo", "all_hi", "cases", "patients", "separated", "separated_all"]
+    return pd.DataFrame(rows, columns=["pair", *columns]).set_index("pair")
+
+
+def pointing_rate_table(frame, group_col: str = "method", **kw):
+    """(hit rate per method with its interval, the rate a random peak would reach).
+
+    `pointing_hit` is 0 or 1, so the figure is a MEAN. Its median is 0 until
+    half the cases hit, with an interval of [0, 0], and that is not a rate: the
+    August localisation run printed 0.0106 for attention rollout in one table
+    and "0.0 [0.0, 0.0]" in the next, and the second was quoted as "0.000 for
+    every method -- not one ever places its peak inside the canal". Two of 189
+    did.
+
+    Chance is not zero either. A peak dropped on a voxel at random lands inside
+    the structure with probability equal to the structure's share of the patch,
+    so the reference is the mean `mask_fraction` of the scored cases (NaN when
+    the rows do not carry it). The table is sorted by rate, with the number of
+    hits beside it: an interval on two hits should be read as two hits.
+    """
+    table = ci_table(frame, "pointing_hit", group_col=group_col, stat=np.mean, **kw)
+    table = table.rename(columns={"pointing_hit": "pointing_rate"})
+    hits = frame.groupby(group_col)["pointing_hit"].sum()
+    table.insert(1, "hits", hits.reindex(table.index).astype(int))
+    chance = (float(frame.drop_duplicates("case_id")["mask_fraction"].mean())
+              if {"mask_fraction", "case_id"} <= set(frame.columns) else float("nan"))
+    return table, chance
+
+
+def pointing_rate_reading(table, chance: float) -> list[str]:
+    """What a `pointing_rate_table` supports about chance, one sentence per finding.
+
+    A method with NO hits needs its own sentence. Every resample of all-zero
+    rows is all zeros, so the bootstrap returns [0, 0] -- which sits below
+    chance and looks like evidence. It is not an interval: nothing varied. The
+    honest reference is how often a peak placed at random would also score no
+    hit in a run this size, `(1 - chance) ** n` with the cases taken as
+    independent (they are clustered by patient, which makes zero more likely
+    still, so the figure is a floor).
+    """
+    if not np.isfinite(chance):
+        return ["the rows do not carry the structure's share of the patch, so nothing is claimed about chance"]
+    lines = []
+    for method in table.index:
+        row = table.loc[method]
+        if int(row["hits"]) == 0:
+            lines.append(
+                f"{method}: no hit in {int(row['n'])} cases. Its [0, 0] is not an interval -- every "
+                f"resample of all-zero rows is zero -- and a peak placed at random would also score "
+                f"no hit in {(1 - chance) ** int(row['n']):.0%} of runs this size, so this is not below chance.")
+    scored = table[table["hits"] > 0]
+    if not has_an_interval(table):
+        lines.append("at least one method rests on one patient, so nothing is claimed about chance")
+        return lines
+    at_chance = [m for m in scored.index if scored.loc[m, "ci_lo"] <= chance <= scored.loc[m, "ci_hi"]]
+    above = [m for m in scored.index if scored.loc[m, "ci_lo"] > chance]
+    if at_chance:
+        lines.append(f"interval includes chance ({chance:.4f}), so not distinguishable from a peak "
+                     f"placed at random: {at_chance}")
+    if above:
+        lines.append(f"above chance ({chance:.4f}): {above}")
+    else:
+        lines.append("no method is distinguishable from a peak placed at random, so none is ranked")
+    return lines
+
+
 def has_an_interval(table) -> bool:
     """Whether every row of a `ci_table` carries an interval that says something.
 

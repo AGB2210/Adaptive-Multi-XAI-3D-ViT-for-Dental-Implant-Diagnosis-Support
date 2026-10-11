@@ -13,7 +13,16 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from src.xai.runner import ci_table, clustered_ci, has_an_interval, patients_of, unordered_pairs
+from src.xai.runner import (
+    ci_table,
+    clustered_ci,
+    has_an_interval,
+    paired_table,
+    patients_of,
+    pointing_rate_reading,
+    pointing_rate_table,
+    unordered_pairs,
+)
 
 
 def sites(n_patients=20, per_patient=14, spread=1.0, within=0.05, seed=0):
@@ -204,3 +213,126 @@ class TestWhatATableCanBeAskedAbout:
         table.loc["b", ["value", "ci_lo", "ci_hi"]] = np.nan
         assert not has_an_interval(table)
         assert unordered_pairs(table) is None
+
+
+class TestAHitRateIsAMean:
+    """`pointing_hit` is 0 or 1, and for three releases it went through a median.
+
+    The August localisation run printed 0.0106 for attention rollout in one
+    table and "0.0 [0.0, 0.0]" in the next, and the second was quoted in every
+    document as "0.000 for every method: not one ever places its peak inside the
+    canal". Two of 189 did.
+    """
+
+    @staticmethod
+    def rows(hits: dict[str, int], n_patients: int = 30, per_patient: int = 4, fraction: float = 0.005):
+        out = []
+        for method, k in hits.items():
+            for i in range(n_patients * per_patient):
+                out.append({"case_id": f"P{i // per_patient:02d}#{30 + i % per_patient}",
+                            "patient_id": f"P{i // per_patient:02d}", "method": method,
+                            "pointing_hit": i < k, "mask_fraction": fraction})
+        return pd.DataFrame(out)
+
+    def test_two_hits_in_120_is_a_rate_and_not_zero(self):
+        frame = self.rows({"rollout": 2, "gradcam": 0})
+        assert ci_table(frame, "pointing_hit").loc["rollout", "pointing_hit"] == 0.0, "the median: what was printed"
+        table, chance = pointing_rate_table(frame)
+        assert table.loc["rollout", "pointing_rate"] == pytest.approx(2 / 120)
+        assert table.loc["rollout", "hits"] == 2 and table.loc["gradcam", "hits"] == 0
+        assert chance == pytest.approx(0.005), "a random peak hits as often as the structure fills the patch"
+
+    def test_chance_is_over_cases_and_not_over_rows(self):
+        frame = self.rows({"a": 1, "b": 1})
+        frame.loc[frame.case_id == "P00#30", "mask_fraction"] = 0.5
+        _, chance = pointing_rate_table(pd.concat([frame, frame[frame.method == "a"]]))
+        assert chance == pytest.approx((0.5 + 119 * 0.005) / 120)
+
+    def test_no_hits_is_not_reported_as_below_chance(self):
+        table, chance = pointing_rate_table(self.rows({"rollout": 2, "gradcam": 0}))
+        assert table.loc["gradcam", "ci_hi"] == 0.0 < chance, "the trap: [0, 0] sits under chance"
+        reading = " | ".join(pointing_rate_reading(table, chance))
+        assert "gradcam: no hit in 120 cases" in reading and "not below chance" in reading
+        assert f"{(1 - 0.005) ** 120:.0%}" in reading, "how often a random peak also scores nothing"
+        assert "['rollout']" in reading and "none is ranked" in reading
+
+    def test_a_method_that_usually_hits_is_above_chance(self):
+        table, chance = pointing_rate_table(self.rows({"good": 100, "bad": 1}))
+        reading = " | ".join(pointing_rate_reading(table, chance))
+        assert "above chance" in reading and "['good']" in reading
+        assert "none is ranked" not in reading
+
+    def test_rows_without_the_mask_fraction_claim_nothing_about_chance(self):
+        frame = self.rows({"a": 3, "b": 5}).drop(columns="mask_fraction")
+        table, chance = pointing_rate_table(frame)
+        assert np.isnan(chance)
+        assert pointing_rate_reading(table, chance) == [
+            "the rows do not carry the structure's share of the patch, so nothing is claimed about chance"]
+
+
+class TestMethodsAreComparedOnTheSameCases:
+    """`paired_table`: overlapping intervals are not a tie.
+
+    Two methods scored on the same cases share the variation between cases. A
+    method that is better by a small, steady amount on every case has an
+    interval almost on top of the other's -- and a per-case difference that
+    never changes sign.
+    """
+
+    @staticmethod
+    def frame(shift: float, n_patients: int = 12, per_patient: int = 3, noise: float = 0.01, methods=("a", "b")):
+        rng = np.random.default_rng(7)
+        rows = []
+        for p in range(n_patients):
+            for c in range(per_patient):
+                hard = rng.normal(0.0, 1.0)            # the case, shared by every method
+                for i, method in enumerate(methods):
+                    rows.append({"case_id": f"P{p:02d}#{c}", "patient_id": f"P{p:02d}", "method": method,
+                                 "value": hard + shift * i + rng.normal(0.0, noise)})
+        return pd.DataFrame(rows)
+
+    def test_a_steady_small_difference_is_found_where_the_intervals_overlap(self):
+        frame = self.frame(shift=0.1)
+        assert unordered_pairs(ci_table(frame, "value")) == [("a", "b")], "by overlap: not ordered"
+        row = paired_table(frame, "value").loc["a - b"]
+        assert row["difference"] == pytest.approx(-0.1, abs=0.02)
+        assert row["separated"] and row["separated_all"]
+        assert row["cases"] == 36 and row["patients"] == 12
+
+    def test_no_difference_is_not_separated(self):
+        """Built, not drawn: each patient has one case where `a` leads by 0.3 and one where `b` does.
+
+        A random null would do for most seeds and fail for some -- measured, the
+        percentile interval separates two identical methods in about 6% of
+        datasets at 88 patients and 9-10% at 12, against a nominal 5%. That is
+        what `FEW_PATIENTS` is for, and why this test does not roll dice.
+        """
+        rows = [{"case_id": f"P{p:02d}#{c}", "patient_id": f"P{p:02d}", "method": method,
+                 "value": 1.0 if (method == "a") == (c == 0) else 0.7}
+                for p in range(12) for c in range(2) for method in ("a", "b")]
+        row = paired_table(pd.DataFrame(rows), "value", stat=np.mean).loc["a - b"]
+        assert row["difference"] == pytest.approx(0.0)
+        assert not row["separated"] and row["ci_lo"] <= 0 <= row["ci_hi"]
+
+    def test_the_family_interval_is_wider_and_can_withdraw_a_separation(self):
+        table = paired_table(self.frame(shift=0.02, noise=0.08, methods=("a", "b", "c", "d")), "value")
+        assert len(table) == 6
+        assert (table["all_lo"] <= table["ci_lo"]).all() and (table["all_hi"] >= table["ci_hi"]).all()
+        assert not (table["separated_all"] & ~table["separated"]).any(), "the wider interval cannot separate more"
+
+    def test_only_cases_every_method_scored_are_compared(self):
+        frame = self.frame(shift=0.5)
+        frame.loc[(frame.case_id == "P00#0") & (frame.method == "b"), "value"] = np.nan
+        frame = frame[~((frame.case_id == "P01#1") & (frame.method == "a"))]
+        assert paired_table(frame, "value").loc["a - b", "cases"] == 34
+
+    def test_one_patient_separates_nothing(self):
+        row = paired_table(self.frame(shift=5.0, n_patients=1), "value").loc["a - b"]
+        assert np.isnan(row["ci_lo"]) and not row["separated"] and not row["separated_all"]
+
+    def test_case_ids_in_the_patient_column_are_refused(self):
+        frame = self.frame(shift=0.1)
+        frame["patient_id"] = frame["case_id"]
+        with pytest.raises(ValueError, match="case ids"):
+            paired_table(frame, "value")
+

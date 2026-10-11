@@ -53,6 +53,8 @@ from src.xai.runner import (
     has_an_interval,
     load_case_set,
     load_model,
+    pointing_rate_reading,
+    pointing_rate_table,
     require_prerequisites,
     resolve_fold,
     select_cases,
@@ -73,6 +75,26 @@ def class_index_map(cfg, labels: list[str]) -> dict[str, int]:
     if missing:
         raise SystemExit(f"task.class_indices has no entry for {missing}")
     return {n: int(table[n]) for n in labels}
+
+
+def report_against_null(table, null: float) -> None:
+    """What a `ci_table` supports about chance and about a best method -- or that it supports neither."""
+    if not has_an_interval(table):
+        # The two checks below would print nothing for such a row -- which
+        # reads as "separated from chance, and a clear best method".
+        print("   at least one method has no usable interval -- one patient, or nothing "
+              "defined -- so nothing is claimed about chance or about a best method")
+        return
+    indistinguishable = [m for m in table.index
+                         if table.loc[m, "ci_lo"] <= null <= table.loc[m, "ci_hi"]]
+    if indistinguishable:
+        print(f"   interval includes {null:.4g}, so not distinguishable from "
+              f"chance: {indistinguishable}")
+    best = table.index[-1]
+    tied = [m for m in table.index[:-1]
+            if table.loc[m, "ci_hi"] >= table.loc[best, "ci_lo"]]
+    if tied:
+        print(f"   {best} is NOT separated from {tied} -- no best method here")
 
 
 def main() -> None:
@@ -288,31 +310,24 @@ def main() -> None:
     # clustered by PATIENT: several sites come from one jaw and share its
     # anatomy, so resampling rows would narrow these by roughly the square root
     # of the sites-per-patient ratio. See runner.clustered_ci.
-    for column, note in (("enrichment", "1.0 = chance"),
-                         ("pointing_hit", "0.0 = never hits the structure")):
-        if column not in df:
-            continue
-        table = ci_table(df, column)
-        print()
-        print(f"{column} with a 95% interval clustered by patient ({note}):")
-        print(table.round(4).to_string())
-        null = 1.0 if column == "enrichment" else 0.0
-        if not has_an_interval(table):
-            # The two checks below would print nothing for such a row -- which
-            # reads as "separated from chance, and a clear best method".
-            print("   at least one method has no usable interval -- one patient, or nothing "
-                  "defined -- so nothing is claimed about chance or about a best method")
-            continue
-        indistinguishable = [m for m in table.index
-                             if table.loc[m, "ci_lo"] <= null <= table.loc[m, "ci_hi"]]
-        if indistinguishable:
-            print(f"   interval includes {null}, so not distinguishable from "
-                  f"chance: {indistinguishable}")
-        best = table.index[-1]
-        tied = [m for m in table.index[:-1]
-                if table.loc[m, "ci_hi"] >= table.loc[best, "ci_lo"]]
-        if tied:
-            print(f"   {best} is NOT separated from {tied} -- no best method here")
+    table = ci_table(df, "enrichment")
+    print()
+    print("enrichment with a 95% interval clustered by patient (1.0 = chance):")
+    print(table.round(4).to_string())
+    report_against_null(table, 1.0)
+
+    # The hit RATE, and it is a mean. This block used to put `pointing_hit`
+    # through the same median as enrichment: the median of a 0/1 column is 0
+    # until half the cases hit, with an interval of [0, 0], so a run in which
+    # attention rollout hit twice printed 0.0106 in the table above and
+    # "0.0 [0.0, 0.0]" here -- and the second line is the one that was quoted.
+    rates, hit_chance = pointing_rate_table(df)
+    print()
+    print(f"pointing rate with a 95% interval clustered by patient "
+          f"(a peak placed at random hits {hit_chance:.4f} of the time):")
+    print(rates.round(4).to_string())
+    for line in pointing_rate_reading(rates, hit_chance):
+        print("   " + line)
 
     # The denominator belongs beside the result. This metric is UNDEFINED where
     # the structure is not in the patch -- anterior mandibular sites genuinely

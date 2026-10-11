@@ -31,7 +31,18 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from src.xai.runner import ci_table, clustered_ci, has_an_interval, unordered_pairs
+from src.xai.runner import (
+    FEW_PATIENTS,
+    SITE_SEP,
+    ci_table,
+    clustered_ci,
+    has_an_interval,
+    paired_table,
+    patients_of,
+    pointing_rate_reading,
+    pointing_rate_table,
+    unordered_pairs,
+)
 
 SUMMARY_MD = "RESULTS_SUMMARY.md"
 SUMMARY_JSON = "results_summary.json"
@@ -119,6 +130,74 @@ def _ci(summary: Summary, name: str, frame: pd.DataFrame, column: str, group: st
         return None
 
 
+def _pointing(summary: Summary, name: str, frame: pd.DataFrame) -> tuple[pd.DataFrame | None, float]:
+    """`pointing_rate_table`, or (None, chance) with the reason recorded -- the same refusals as `_ci`."""
+    chance = (float(frame.drop_duplicates("case_id")["mask_fraction"].mean())
+              if {"mask_fraction", "case_id"} <= set(frame.columns) else float("nan"))
+    if "patient_id" not in frame:
+        summary.refused.append((name, "no patient_id column, so no patient-clustered interval"))
+        return None, chance
+    try:
+        return pointing_rate_table(frame)
+    except ValueError as exc:
+        summary.refused.append((name, str(exc).split(" -- ")[0]))
+        return None, chance
+
+
+def _before_v330(summary: Summary, frame: pd.DataFrame) -> pd.DataFrame:
+    """A table from before v3.3.0, given the patient column its name promises.
+
+    Those runs wrote the case id -- `patient#tooth` -- under `patient_id` and no
+    `case_id` at all, which is the format of every faithfulness and agreement
+    row the August run produced. The patient is the part before the separator,
+    exactly, so the split is made here and SAID: the alternative is that the
+    only rows of that run can never carry an interval.
+
+    A file that has a `case_id` column AND case ids under `patient_id` is not
+    this format. It is mislabelled, and `clustered_ci` still refuses it.
+    """
+    if frame.empty or "patient_id" not in frame or "case_id" in frame:
+        return frame
+    ids = frame["patient_id"].astype(str)
+    if not ids.str.contains(SITE_SEP, regex=False).all():
+        return frame
+    frame = frame.copy()
+    frame.insert(frame.columns.get_loc("patient_id"), "case_id", ids)
+    frame["patient_id"] = patients_of(ids)
+    summary.say(f"Written before v3.3.0: `patient_id` holds case ids (`{ids.iloc[0]}`) and there is no "
+                f"`case_id` column. The patient is taken as the part before `{SITE_SEP}`, and every "
+                f"interval below is clustered on that.")
+    return frame
+
+
+PAIRED = ("Compared on the same cases: the median of the per-case difference, patients resampled. "
+          "Overlapping intervals in the table above do not show a tie -- most of their width is "
+          "variation between cases that every method shares, and it cancels here. `separated` is the "
+          "95% interval excluding zero; `separated_all` is the same after widening it for every "
+          "comparison in the table (`all_lo`, `all_hi`), and that is the one to quote for an ordering.")
+
+
+def _paired(summary: Summary, frame: pd.DataFrame, column: str, entry: dict, group: str = "method") -> None:
+    """The paired comparison under a per-method table, when the rows can carry one."""
+    if not {"patient_id", "case_id", group, column} <= set(frame.columns) or frame[group].nunique() < 2:
+        return
+    try:
+        table = paired_table(frame, column, group_col=group)
+    except ValueError:
+        return   # case ids in the patient column: `_ci` has recorded the refusal
+    if table.empty or int(table["patients"].iloc[0]) < 2:
+        return
+    summary.say()
+    summary.say(PAIRED)
+    summary.table(table)
+    patients = int(table["patients"].iloc[0])
+    if patients < FEW_PATIENTS:
+        summary.say(f"{patients} patients: on this few, a 95% percentile interval excludes zero for two "
+                    f"methods that do not differ about twice as often as it should (measured: 8-10% at "
+                    f"12-14 patients). Read `separated_all`, and treat a thin margin as no separation.")
+    entry[f"{column}_paired"] = _records(table)
+
+
 def _variants(artifacts: Path, stem: str, suffix: str = ".csv") -> list[Path]:
     """`results_faithfulness.csv` and every renamed copy beside it, oldest name first."""
     return sorted(artifacts.glob(f"{stem}*{suffix}"), key=lambda p: (len(p.name), p.name))
@@ -140,7 +219,9 @@ def how_to_read(frame: pd.DataFrame,
     not from the flags of a run. A file without the columns cannot say.
     """
     if "target_unit" not in frame or "score" not in frame:
-        return "The rows record neither the target's unit nor the scoring mode, so no direction is asserted."
+        absent = " or ".join(f"`{c}`" for c in ("target_unit", "score") if c not in frame)
+        return (f"The rows carry no {absent} column, so no direction is asserted from the file. If the "
+                f"run's command line is known, read it by `run_faithfulness.direction_note`.")
     units, scores = set(frame["target_unit"].dropna()), set(frame["score"].dropna())
     if units <= {"probability"}:
         return usual
@@ -240,7 +321,7 @@ def cross_validation(s: Summary, artifacts: Path) -> None:
 
 def calibration(s: Summary, runs: Path) -> None:
     s.heading("Calibration, per fold")
-    rows = []
+    rows, old_keys = [], False
     for folder in sorted(runs.glob("cv_fold*")) if runs.is_dir() else []:
         path = folder / "calibration.json"
         if not path.is_file():
@@ -249,9 +330,15 @@ def calibration(s: Summary, runs: Path) -> None:
         c = _load_json(path)
         if isinstance(c, Exception):
             continue
+        cases, patients = c.get("n_val_cases"), c.get("n_val_patients")
+        if cases is None and patients is not None:
+            # Before the two counts were separated, the number of validation
+            # ROWS was written under the name `n_val_patients`: 1,339 "patients"
+            # in a fold that holds 96.
+            cases, patients, old_keys = patients, None, True
         rows.append({"fold": folder.name, "temperature": c.get("temperature"),
                      "ece_before": c.get("ece_before"), "ece_after": c.get("ece_after"),
-                     "val_cases": c.get("n_val_cases"), "val_patients": c.get("n_val_patients"),
+                     "val_cases": cases, "val_patients": patients,
                      "gate_threshold": c.get("gate_threshold"),
                      "ensemble_fraction": c.get("gate_ensemble_fraction")})
     if not rows:
@@ -262,6 +349,13 @@ def calibration(s: Summary, runs: Path) -> None:
     s.say("Temperature and gate fitted on each fold's validation patients. A fold with no "
           "temperature has no `calibration.json`, and the app says so on every result from it.")
     s.table(frame, index=False)
+    if old_keys:
+        s.say("A row with no `val_patients` was written before the two counts were separated: its file "
+              "calls the number of validation cases `n_val_patients`, and it is shown here as cases.")
+    worse = frame[frame["ece_after"] > frame["ece_before"]]["fold"].tolist() if "ece_after" in frame else []
+    if worse:
+        s.say(f"ECE is HIGHER after temperature scaling in {worse}: the temperature did not improve "
+              f"calibration there, and that is the result to report.")
 
 
 # --------------------------------------------------------------------------
@@ -281,6 +375,7 @@ def faithfulness(s: Summary, artifacts: Path) -> None:
         if frame.empty or "method" not in frame:
             s.say("The file holds no faithfulness rows.")
             continue
+        frame = _before_v330(s, frame)
         cases = frame["case_id"].nunique() if "case_id" in frame else len(frame)
         patients = frame["patient_id"].nunique() if "patient_id" in frame else "?"
         s.say(f"{cases} cases from {patients} patients. Settings in the rows: {_settings(frame)}.")
@@ -301,6 +396,7 @@ def faithfulness(s: Summary, artifacts: Path) -> None:
             s.say(f"`{column}`, median with its interval, and the mean the run printed:")
             s.table(merged)
             entry[column] = _records(merged)
+            _paired(s, frame, column, entry)
         s.data["faithfulness"][path.name] = entry
 
 
@@ -344,10 +440,11 @@ def randomisation(s: Summary, artifacts: Path) -> None:
                 s.say(NO_INTERVAL + " No ordering is claimed.")
                 s.refused.append((path.name, ONE_PATIENT))
             elif pairs:
-                s.say("Intervals overlap, so these pairs are NOT ordered by the data: "
+                s.say("Intervals overlap, so these pairs are NOT ordered by these intervals: "
                       + "; ".join(entry["not_ordered"]) + ".")
             else:
                 s.say("No intervals overlap: the ordering above is supported.")
+            _paired(s, tail, "spearman_vs_intact", entry)
         undefined = counts[counts["n_undefined"] > 0]
         if not undefined.empty:
             s.say(f"Undefined (a constant map, so Spearman is NaN and not 0) for: "
@@ -368,9 +465,13 @@ def agreement(s: Summary, artifacts: Path) -> None:
         if frame.empty or not {"method_a", "method_b", "spearman"} <= set(frame.columns):
             s.say("The file holds no agreement rows.")
             continue
-        # One row per case and unordered pair, whichever way round the run wrote it.
+        frame = _before_v330(s, frame)
+        # One row per case and unordered pair, whichever way round the run wrote
+        # it. Without a case column there is nothing to pair on, and dropping
+        # duplicates on the pair alone would keep one row of each.
         frame = frame.assign(pair=[" | ".join(sorted(p)) for p in zip(frame["method_a"], frame["method_b"])])
-        frame = frame.drop_duplicates([c for c in ("case_id", "pair") if c in frame])
+        if "case_id" in frame:
+            frame = frame.drop_duplicates(["case_id", "pair"])
         table = _ci(s, path.name, frame, "spearman", group="pair")
         if table is None:
             table = frame.groupby("pair")["spearman"].median().to_frame("spearman")
@@ -413,31 +514,47 @@ def localisation(s: Summary, artifacts: Path) -> None:
                            "any figure quoted from here.")
         s.say(f"{scored} cases scored; structure {structure}, which is {chance:.5%} of the patch. "
               f"Enrichment 1.0 is chance. {denominator}")
-        for column, null in (("enrichment", 1.0), ("pointing_hit", 0.0)):
+        for column in ("enrichment", "pointing_hit"):
             if column not in frame:
                 continue
-            table = _ci(s, path.name, frame, column)
+            if column == "enrichment":
+                table, null, shown, plain = _ci(s, path.name, frame, column), 1.0, column, "median"
+            else:
+                table, null, shown, plain = *_pointing(s, path.name, frame), "pointing_rate", "mean"
             s.say()
             if table is None:
-                plain = frame.groupby("method")[column].median().to_frame(column)
-                s.table(plain)
-                entry[column] = _records(plain)
+                bare = frame.groupby("method")[column].agg(plain).to_frame(shown)
+                s.table(bare)
+                entry[shown] = _records(bare)
                 continue
-            s.say(f"`{column}`:")
+            if column == "enrichment":
+                s.say(f"`{column}`:")
+            else:
+                entry["pointing_chance"] = null
+                s.say(f"`{shown}`: the share of cases whose peak voxel is inside the structure -- a mean, "
+                      f"with the hits counted. A peak placed at random hits {null:.4f} of the time.")
             s.table(table)
-            entry[column] = _records(table)
+            entry[shown] = _records(table)
+            if column == "pointing_hit":
+                reading = pointing_rate_reading(table, null)
+                entry["pointing_reading"] = reading
+                for line in reading:
+                    s.say("- " + line.rstrip(".") + ".")
+                if not has_an_interval(table):
+                    s.refused.append((path.name, ONE_PATIENT))
+                continue
             if not has_an_interval(table):
                 s.say(NO_INTERVAL + " Nothing is claimed about chance or about a best method.")
                 s.refused.append((path.name, ONE_PATIENT))
                 continue
             at_chance = [m for m in table.index if table.loc[m, "ci_lo"] <= null <= table.loc[m, "ci_hi"]]
             if at_chance:
-                s.say(f"Interval includes {null}, so not distinguishable from "
-                      f"{'chance' if null else 'never hitting'}: {at_chance}.")
+                s.say(f"Interval includes {null:.4g}, so not distinguishable from chance: {at_chance}.")
             best = table.index[-1]
             tied = [m for m in table.index[:-1] if table.loc[m, "ci_hi"] >= table.loc[best, "ci_lo"]]
             if tied:
-                s.say(f"`{best}` is NOT separated from {tied}: no best method here.")
+                s.say(f"`{best}` is NOT separated from {tied} by these intervals.")
+            _paired(s, frame, column, entry)
         s.data["localisation"][path.name] = entry
 
 

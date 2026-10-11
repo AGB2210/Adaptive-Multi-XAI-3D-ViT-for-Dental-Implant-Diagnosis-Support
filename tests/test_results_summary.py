@@ -203,3 +203,80 @@ class TestTheCommand:
         done = subprocess.run([sys.executable, str(ROOT / "scripts" / "summarise_results.py"),
                                "--artifacts", str(tmp_path / "nowhere")], capture_output=True, text=True, cwd=ROOT)
         assert done.returncode == 1 and "is not a folder" in done.stdout
+
+
+class TestTheAugustFormats:
+    """Files as the August run wrote them, which is what came back.
+
+    Every faithfulness and agreement row of that run has the case id under
+    `patient_id` and no `case_id` column; its calibration file calls 1,339
+    validation cases `n_val_patients`; and its pointing rate was read off a
+    median. The first summary of those files refused two tables, labelled a case
+    count as patients and reported no hits where there were three.
+    """
+
+    @staticmethod
+    def old(frame: pd.DataFrame) -> pd.DataFrame:
+        return frame.assign(patient_id=frame["case_id"]).drop(columns="case_id")
+
+    def test_case_ids_under_patient_id_with_no_case_column_are_split_and_said(self, folder):
+        new = faithfulness_frame()
+        self.old(new).to_csv(folder / "results_faithfulness.csv", index=False)
+        summary = summarise(folder)
+        got = pd.DataFrame(summary.data["faithfulness"]["results_faithfulness.csv"]["deletion_auc"])
+        expected = ci_table(new, "deletion_auc")
+        got = got.set_index("method").loc[expected.index]
+        np.testing.assert_allclose(got["ci_lo"], expected["ci_lo"], atol=1e-12)
+        assert (got["patients"] == 6).all(), "six patients, not eighteen rows"
+        assert summary.refused == []
+        assert "Written before v3.3.0" in " ".join(summary.lines)
+
+    def test_a_file_with_both_columns_and_case_ids_in_the_wrong_one_is_still_refused(self, folder):
+        frame = faithfulness_frame()
+        frame["patient_id"] = frame["case_id"]
+        frame.to_csv(folder / "results_faithfulness.csv", index=False)
+        assert any(name == "results_faithfulness.csv" for name, _ in summarise(folder).refused)
+
+    def test_an_agreement_table_without_a_case_column_keeps_every_case(self, folder):
+        rng = np.random.default_rng(5)
+        rows = [{"patient_id": case_id, "method_a": a, "method_b": b, "spearman": rng.normal(0.3, 0.05)}
+                for case_id, _ in cases() for a, b in (("gradcam", "rollout"), ("gradcam", "ig"))]
+        pd.DataFrame(rows).to_csv(folder / "results_agreement.csv", index=False)
+        table = pd.DataFrame(summarise(folder).data["agreement"]["results_agreement.csv"])
+        assert (table["n"] == 18).all() and (table["patients"] == 6).all()
+
+    def test_a_case_count_under_the_old_key_is_shown_as_cases(self, folder):
+        run = folder / "runs" / "cv_fold0"
+        run.mkdir(parents=True)
+        (run / "calibration.json").write_text(json.dumps(
+            {"temperature": 1.26, "ece_before": 0.039, "ece_after": 0.049, "n_val_patients": 1339}))
+        summary = summarise(folder)
+        row = summary.data["calibration"][0]
+        assert row["val_cases"] == 1339 and row["val_patients"] is None
+        text = " ".join(summary.lines)
+        assert "before the two counts were separated" in text
+        assert "ECE is HIGHER after temperature scaling in ['cv_fold0']" in text
+
+    def test_the_pointing_rate_is_a_rate_with_its_hits(self, folder):
+        rows = []
+        for i, (case_id, patient) in enumerate(cases(n_patients=10, per_patient=4)):
+            for method in METHODS:
+                rows.append({"case_id": case_id, "patient_id": patient, "method": method, "structure": "nerve",
+                             "enrichment": 1.5 + 0.01 * i, "mask_fraction": 0.005,
+                             "pointing_hit": method == "gradcam" and i < 2})
+        pd.DataFrame(rows).to_csv(folder / "results_localization.csv", index=False)
+        entry = summarise(folder).data["localisation"]["results_localization.csv"]
+        rates = {r["method"]: r for r in entry["pointing_rate"]}
+        assert rates["gradcam"]["pointing_rate"] == pytest.approx(2 / 40) and rates["gradcam"]["hits"] == 2
+        assert entry["pointing_chance"] == pytest.approx(0.005)
+        assert any("no hit in 40 cases" in line and "not below chance" in line for line in entry["pointing_reading"])
+        assert "pointing_hit" not in entry, "the median of a 0/1 column is not reported under any name"
+
+    def test_methods_are_also_compared_on_the_same_cases(self, folder):
+        entry = summarise(folder).data["faithfulness"]["results_faithfulness.csv"]
+        paired = {r["pair"]: r for r in entry["deletion_auc_paired"]}
+        assert set(paired) == {"attention_rollout - gradcam", "attention_rollout - integrated_gradients",
+                               "gradcam - integrated_gradients"}
+        assert all(r["cases"] == 18 and r["patients"] == 6 for r in paired.values())
+        assert "treat a thin margin as no separation" in " ".join(summarise(folder).lines), "six patients is few"
+
