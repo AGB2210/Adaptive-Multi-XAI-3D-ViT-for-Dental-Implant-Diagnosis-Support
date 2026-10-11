@@ -134,7 +134,7 @@ const S = {
   patch: null,
   overview: null,
   explanation: null,
-  explaining: null,    // the tooth an Explain request is running for
+  explaining: null,    // "scan/tooth" an Explain request is running for
   maps: {},
   overlay: "",
   slice: { x: 48, y: 48, z: 72 },
@@ -903,7 +903,7 @@ async function showSaved(tooth, token) {
   }
   // Not over a request the person has just made: Explain pressed before this
   // list arrived would otherwise show the older result under a running bar.
-  if (token !== S.token || S.tooth !== tooth || S.explanation || S.explaining === tooth || !saved.length) return;
+  if (token !== S.token || S.tooth !== tooth || S.explanation || S.explaining === `${S.scanId}/${tooth}` || !saved.length) return;
   const meta = saved[0];
   S.explanation = { ...meta, saved: saved.length }; S.maps = {};
   $("explain-target").value = meta.target;
@@ -915,30 +915,40 @@ async function showSaved(tooth, token) {
 $("explain-run").addEventListener("click", async () => {
   if (S.tooth === null) return;
   const tooth = S.tooth;
+  const scanId = S.scanId;
+  // An explanation takes a minute, and the person may open another tooth or
+  // another scan meanwhile. The bar follows them, so it says whose it is; the
+  // result is shown only where it belongs -- the same tooth number on another
+  // scan is not that place -- and is kept either way.
+  const here = () => S.scanId === scanId && S.tooth === tooth;
+  const patient = S.body.meta.patient_id;
+  const whose = () => (S.scanId === scanId ? `Tooth ${tooth}` : `${patient}, tooth ${tooth}`);
   const button = $("explain-run");
   button.disabled = true;
-  S.explaining = tooth;
+  S.explaining = `${scanId}/${tooth}`;
   S.explanation = null; S.maps = {}; S.overlay = "";
   renderExplanation();
   drawPlanes();
   try {
-    const res = await postJSON(`/api/scans/${S.scanId}/sites/${tooth}/explain`,
+    const res = await postJSON(`/api/scans/${scanId}/sites/${tooth}/explain`,
       { target: $("explain-target").value, force: $("explain-force").checked });
     let meta = res.explanation;
     if (!meta) {
-      const job = await waitJob(res.job.id, (j) => showProgress("explain-progress", j));
+      const job = await waitJob(res.job.id, (j) => showProgress("explain-progress",
+        here() ? j : { ...j, message: `${whose()}: ${j.message}` }));
       meta = job.result;
     }
     $("explain-progress").hidden = true;
-    if (S.tooth !== tooth) return;
+    if (!here()) return;
     S.explanation = meta; S.maps = {};
     renderExplanation();
     await showOverlay(meta.methods.includes("fused") ? "fused" : meta.methods[0]);
   } catch (err) {
-    showProgress("explain-progress", { status: "failed", error: err.message, progress: 1 });
+    showProgress("explain-progress", {
+      status: "failed", progress: 1, error: here() ? err.message : `${whose()}: ${err.message}` });
   } finally {
     button.disabled = false;
-    if (S.explaining === tooth) S.explaining = null;
+    if (S.explaining === `${scanId}/${tooth}`) S.explaining = null;
   }
 });
 
