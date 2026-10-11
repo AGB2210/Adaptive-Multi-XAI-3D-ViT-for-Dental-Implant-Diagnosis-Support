@@ -54,6 +54,23 @@ log = get_logger("geometric")
 NATIVE_SPACING_MM = 0.3   # ToothFairy3 is isotropic 0.3 mm; nothing is resampled
 
 
+def clinical_rules(cfg) -> dict:
+    """The thresholds the sweep is run at: `sites:` in the config, where every other script reads them.
+
+    This read `cfg.task.rules`, which no config has ever had. The lookup came
+    back empty, an empty dict is falsy, and the feasibility sweep this script's
+    docstring leads with was skipped without a word -- the json of the August
+    run holds `"threshold_sensitivity": []`. The baseline was compared with the
+    model on millimetres and never on the verdict a clinician reads.
+    """
+    sites = getattr(cfg, "sites", None)
+    rules = {} if sites is None else {k: float(v) for k, v in vars(sites).items()
+                                      if k.startswith("min_")}
+    if not rules:
+        raise SystemExit("the config has no `sites:` thresholds, so feasibility cannot be scored")
+    return rules
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", default="configs/sites.yaml")
@@ -119,13 +136,20 @@ def main() -> None:
     print("\n" + format_regression(
         measured, f"GEOMETRIC BASELINE -- {args.split} fold {fold} (n={len(cases.ids)})"))
 
-    print("\nAgainst the no-information floor, and against nothing else:")
+    # THE FLOOR OF THE SITES IT MEASURED, not of every site. This estimator
+    # declines most sites, and the ones it answers are not a sample of the rest:
+    # on fold 0's test split it measured 252 of 1,355, whose own floor is
+    # 5.72 mm for height against 7.05 mm over all of them. Its 6.60 mm was
+    # printed beside the second and read as "0.94x, barely beats the floor".
+    # Beside the first it is 1.15x: worse than predicting those sites' median.
+    print("\nAgainst the no-information floor OF THE SITES IT MEASURED, and against nothing else:")
     for name in mm_names:
         m, f = measured[name], floors[name]
-        ratio = m["mae"] / f["mae"] if f["mae"] else float("nan")
+        own = m.get("mae_floor", float("nan"))
+        ratio = m["mae"] / own if own else float("nan")
         verdict = "beats the floor" if ratio < 1 else "NO BETTER THAN THE MEDIAN"
-        print(f"   {name:22} MAE {m['mae']:7.3f}   floor {f['mae']:7.3f}   "
-              f"{ratio:5.2f}x   {verdict}")
+        print(f"   {name:22} MAE {m['mae']:7.3f}   floor {own:7.3f} on its {m['n']} sites   "
+              f"{ratio:5.2f}x   {verdict}   (floor over all {f['n']} sites: {f['mae']:.3f})")
 
     print("\nWhat limited each site (this is a measurement, not a guess):")
     for k in sorted(limiters, key=lambda k: -limiters[k]):
@@ -134,17 +158,16 @@ def main() -> None:
     print(f"   {'unmeasured':14} {unmeasurable:6d}   {unmeasurable / len(cases.ids):6.1%}"
           "   <- reported as NaN rather than as a plausible number")
 
-    rules = dict(getattr(cfg.task, "rules", {}) or {})
-    sweep = []
-    if rules:
-        sweep = threshold_sensitivity(true, pred, mm_names, rules)
-        print("\nFeasibility agreement across the rule sweep -- compare row for row "
-              "with the model's own table:")
-        print(f"   {'height rule':>12}  {'measured':>10}  {'predicted':>10}  {'agreement':>10}")
-        for r in sweep:
-            print(f"   {r['height_threshold_mm']:>9.1f} mm  "
-                  f"{r['measured_feasible_rate']:>10.4f}  "
-                  f"{r['predicted_feasible_rate']:>10.4f}  {r['agreement']:>10.4f}")
+    rules = clinical_rules(cfg)
+    jaw = (list(getattr(cfg.task, "site_jaws", ["lower"])) or ["lower"])[0]
+    sweep = threshold_sensitivity(true, pred, mm_names, rules, jaw=jaw)
+    print("\nFeasibility agreement across the rule sweep -- compare row for row "
+          "with the model's own table. `n` is the sites BOTH could measure:")
+    print(f"   {'height rule':>12}  {'n':>6}  {'measured':>10}  {'predicted':>10}  {'agreement':>10}")
+    for r in sweep:
+        print(f"   {r['height_threshold_mm']:>9.1f} mm  {r['n']:>6}  "
+              f"{r['measured_feasible_rate']:>10.4f}  "
+              f"{r['predicted_feasible_rate']:>10.4f}  {r['agreement']:>10.4f}")
 
     art = artifacts_dir(cfg)
     out = Path(args.out or art / f"results_geometric_baseline_fold{fold}.json")

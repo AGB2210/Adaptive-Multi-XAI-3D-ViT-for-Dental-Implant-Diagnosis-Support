@@ -268,16 +268,26 @@ def check_results(report: Report, artifacts: Path) -> None:
         except Exception as exc:  # noqa: BLE001
             report.add(PROBLEM, folds, f"the partition is broken: {exc}")
     pooled = artifacts / "cv_pooled_metrics.json"
-    if pooled.is_file() and "feasibility" not in json.loads(pooled.read_text(encoding="utf-8")):
-        report.add(PROBLEM, pooled, "has no 'feasibility' block: written by pool_cv.py before v3.8.0. "
-                                    "Re-run pool_cv.py with this version; it needs the five checkpoints, not a retrain")
+    if pooled.is_file():
+        try:
+            has_headline = "feasibility" in json.loads(pooled.read_text(encoding="utf-8"))
+        except (ValueError, OSError) as exc:
+            # A file cut short used to end the whole check in a traceback.
+            report.add(PROBLEM, pooled, f"cannot be read as JSON ({exc}): re-run pool_cv.py")
+        else:
+            if not has_headline:
+                report.add(PROBLEM, pooled, "has no 'feasibility' block: written by pool_cv.py before v3.8.0. "
+                                            "Run `pool_cv.py --from-predictions` with this version; it reads "
+                                            "cv_predictions.csv and needs no checkpoint")
     for csv in artifacts.glob("results_*.csv"):
         head = csv.read_text(encoding="utf-8", errors="replace").splitlines()[:2]
         if len(head) == 2 and "patient_id" in head[0].split(","):
             value = head[1].split(",")[head[0].split(",").index("patient_id")]
             if "#" in value:
-                report.add(PROBLEM, csv, f"patient_id holds a case id ({value}): written before v3.3.0, "
-                                         f"so a patient-clustered interval over it is a row bootstrap")
+                report.add(PROBLEM, csv, f"patient_id holds a case id ({value}): written before v3.3.0. "
+                                         f"Clustered on that column an interval is a row bootstrap; "
+                                         f"summarise_results.py takes the patient from the case id "
+                                         f"instead, and a re-run writes both columns")
 
 
 def inspect(artifacts: Path, runs: Path, localiser_runs: Path, app_config: Path,

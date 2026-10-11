@@ -15,9 +15,11 @@ TWO RULES IT KEEPS, because breaking either is how the earlier errors happened:
 
 * Every interval comes from `src.xai.runner.clustered_ci`, the function the run
   scripts call, at its defaults unless a table says otherwise: the MEDIAN, 4000
-  resamples of PATIENTS, seed 1337. A file whose `patient_id` column holds case
-  ids is refused by that function, and the refusal is reported in the table's
-  place.
+  resamples of PATIENTS, seed 1337. A file with BOTH a `case_id` column and case
+  ids under `patient_id` is refused by that function, and the refusal is
+  reported in the table's place. A file from before v3.3.0, which has only the
+  mislabelled column, is read by taking the patient from the case id, and the
+  table says so (`_before_v330`).
 * A file that is absent is named as absent, with the step that writes it. No
   table is left out silently and none is filled from another source.
 """
@@ -205,7 +207,7 @@ def _variants(artifacts: Path, stem: str, suffix: str = ".csv") -> list[Path]:
 
 def _settings(frame: pd.DataFrame) -> str:
     parts = []
-    for column in ("target_label", "target_unit", "baseline_kind", "score"):
+    for column in ("target_label", "target_unit", "baseline_kind", "score", "ig_steps", "shap_samples"):
         if column in frame:
             parts.append(f"{column} {sorted(map(str, frame[column].dropna().unique()))}")
     return "; ".join(parts) if parts else "no settings recorded in the rows"
@@ -274,8 +276,8 @@ def cross_validation(s: Summary, artifacts: Path) -> None:
         s.table(pd.DataFrame(rows), index=False)
     else:
         s.say()
-        s.say("_No `regression` block: this file was written before v3.8.0. Re-run "
-              "`scripts/pool_cv.py` with the current code; it needs the five checkpoints and the cache._")
+        s.say("_No `regression` block: this file was written before v3.8.0. Re-score the run's "
+              "rows with `scripts/pool_cv.py --from-predictions`; no checkpoint is needed._")
 
     feasibility = pooled.get("feasibility") or {}
     rows = []
@@ -298,7 +300,8 @@ def cross_validation(s: Summary, artifacts: Path) -> None:
         s.table(pd.DataFrame(rows), index=False)
     else:
         s.say("_No `feasibility` block: the headline figure is not in this file. It is written by "
-              "`scripts/pool_cv.py` since v3.8.0._")
+              "`scripts/pool_cv.py` since v3.8.0, and `--from-predictions` adds it to an older run "
+              "from its `cv_predictions.csv`._")
 
     sweep = pooled.get("threshold_sensitivity") or []
     if sweep:
@@ -514,6 +517,18 @@ def localisation(s: Summary, artifacts: Path) -> None:
                            "any figure quoted from here.")
         s.say(f"{scored} cases scored; structure {structure}, which is {chance:.5%} of the patch. "
               f"Enrichment 1.0 is chance. {denominator}")
+        if "shap_samples" in frame:
+            samples = sorted(int(v) for v in frame["shap_samples"].dropna().unique())
+            entry["shap_samples"] = samples
+            s.say(f"GradientSHAP samples per map: {samples}."
+                  + (" Under 128 its estimate has not converged (relative standard error 0.57 at "
+                     "24); do not quote its row." if samples and min(samples) < 128 else ""))
+        else:
+            entry["shap_samples"] = None
+            s.say("The rows do not record GradientSHAP's sample count. Before v3.13.0 "
+                  "`run_localization.py` used 24 whatever the config asked for, a setting at which "
+                  "the estimate has not converged: read the `gradient_shap` row of this file as "
+                  "made at 24 samples.")
         for column in ("enrichment", "pointing_hit"):
             if column not in frame:
                 continue
@@ -659,23 +674,38 @@ def geometric_baseline(s: Summary, artifacts: Path) -> None:
         s.missing("results_geometric_baseline_fold<k>.json",
                   "`scripts/run_geometric_baseline.py` (RUNBOOK 4e)")
         return
-    rows = []
+    rows, sweeps = [], []
     for path in files:
         g = _load_json(path)
         if isinstance(g, Exception):
             continue
         for name in g.get("targets", []):
             m, floor = g["regression"].get(name, {}), g.get("floors", {}).get(name, {})
-            rows.append({"file": path.name, "split": g.get("split"), "n": g.get("n"), "target": name,
-                         "mae": m.get("mae"), "mae_floor": floor.get("mae"),
-                         "mae/floor": (m["mae"] / floor["mae"]) if m.get("mae") is not None and floor.get("mae")
-                         else float("nan"),
-                         "unmeasured": g.get("unmeasured")})
+            own = m.get("mae_floor")
+            rows.append({"file": path.name, "split": g.get("split"), "sites": g.get("n"),
+                         "measured": m.get("n"), "target": name, "mae": m.get("mae"),
+                         "floor_on_measured": own,
+                         "mae/floor": (m["mae"] / own) if m.get("mae") is not None and own else float("nan"),
+                         "floor_all_sites": floor.get("mae")})
+        sweep = g.get("threshold_sensitivity") or []
+        if sweep:
+            sweeps.append((path.name, pd.DataFrame(sweep)))
     frame = pd.DataFrame(rows)
     s.data["geometric_baseline"] = _records(frame)
-    s.say("An untuned estimator that reads cached intensities and no mask. Compare it with the "
-          "model on the SAME split: `--split val` and `--split test` are different patients.")
+    s.say("An untuned estimator that reads cached intensities and no mask. It declines most sites: "
+          "`measured` of `sites`. Its error is read against `floor_on_measured`, the floor of the "
+          "sites it answered -- NOT `floor_all_sites`, which is over sites it never measured and "
+          "made 6.60 mm of height error look like 0.94 of a floor when it is 1.15 of its own. "
+          "Compare it with the model on the same sites of the same split.")
     s.table(frame, index=False)
+    for name, sweep in sweeps:
+        s.say()
+        s.say(f"`{name}`: feasibility agreement across the height rule, on the `n` sites it measured.")
+        s.table(sweep, index=False)
+    if rows and not sweeps:
+        s.say("No feasibility sweep in these files: before v3.13.0 the script read its thresholds "
+              "from a config key that does not exist, and skipped it.")
+    s.data["geometric_baseline_sweep"] = {name: _records(sweep) for name, sweep in sweeps}
 
 
 def localiser(s: Summary, localiser_runs: Path) -> None:
