@@ -42,6 +42,7 @@ from src.xai import ENSEMBLE_METHODS, build_ensemble  # noqa: E402
 from src.xai.adaptive import EVAL_METRIC, WEIGHT_METRIC, fuse  # noqa: E402
 from src.xai.base import make_baseline  # noqa: E402
 from src.xai.runner import (
+    ensemble_options,
     explanation_target,  # noqa: E402
     load_case_set,
     load_model,
@@ -168,8 +169,10 @@ def main() -> None:
                if c == "patient_id" or (c not in label_names and not c.startswith("ev_"))]]
 
     groups = select_cases(ids, y, probs, aux, args.per_group, n_bin=n_bin)
+    # The settings the measured maps were made at, from the `xai:` block.
     methods = build_ensemble(model, device, names=tuple(args.methods),
-                             mean_volume=mean_volume, baselines=baselines)
+                             mean_volume=mean_volume, baselines=baselines,
+                             **ensemble_options(cfg))
 
     index = {p: i for i, p in enumerate(ids)}
     manifest = []

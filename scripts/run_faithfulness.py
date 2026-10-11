@@ -54,6 +54,7 @@ from src.xai.faithfulness import (  # noqa: E402
 )
 from src.xai.runner import (
     ci_table,
+    ensemble_options,
     explanation_target,
     load_case_set,
     load_model,
@@ -192,12 +193,7 @@ def main() -> None:
     # so part of what it measured was the baseline change rather than the weight
     # randomisation. It also made the stage 70x slower than the other methods,
     # which is how it was noticed at all.
-    method_opts = {
-        "integrated_gradients": {"steps": xai_setting(cfg, "ig_steps", None, 256),
-                                 "batch_size": 4},
-        "gradient_shap": {"n_samples": xai_setting(cfg, "shap_samples", None, 24),
-                          "batch_size": 4},
-    }
+    method_opts = ensemble_options(cfg)
     methods = build_ensemble(model, device, names=tuple(args.methods),
                              mean_volume=mean_volume, baselines=baselines,
                              **method_opts)
@@ -399,9 +395,13 @@ def main() -> None:
         # count the undefined rows instead of letting pandas drop them.
         last_stage = rand_df["stage"].iloc[-1]
         tail = rand_df[rand_df["stage"] == last_stage]
-        col = f"at_{last_stage}"
+        # Named by statistic. These two columns are MEANS and the interval
+        # table below is around the MEDIAN; printed as "mean" and "at_<stage>"
+        # they were copied into one table, a mean beside the median's interval,
+        # with attention rollout's point outside its own interval.
+        col = f"mean_at_{last_stage}"
         final = pd.DataFrame({
-            "mean": rand_df.groupby("method")["spearman_vs_intact"].mean(),
+            "mean_over_stages": rand_df.groupby("method")["spearman_vs_intact"].mean(),
             col: tail.groupby("method")["spearman_vs_intact"].mean(),
             "n_undefined": rand_df.groupby("method")["spearman_vs_intact"]
                                   .apply(lambda s: int(s.isna().sum())),
@@ -418,8 +418,8 @@ def main() -> None:
         if "patient_id" in tail:
             table = ci_table(tail, "spearman_vs_intact")
             print()
-            print(f"at_{last_stage} with a 95% interval clustered by patient "
-                  "(lower = decorrelates = more faithful):")
+            print(f"MEDIAN at {last_stage} with its 95% interval, clustered by patient "
+                  "(lower = decorrelates = more faithful). Quote this pair together:")
             print(table.round(4).to_string())
             overlapping = unordered_pairs(table)
             if overlapping is None:

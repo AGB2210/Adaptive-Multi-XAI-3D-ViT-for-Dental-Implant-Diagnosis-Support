@@ -134,7 +134,7 @@ def load_model(cfg, checkpoint: str | Path, device: torch.device):
     # Attribution needs gradients to flow THROUGH the network to the input, which
     # requires the input to have requires_grad -- not the parameters. Leaving the
     # parameters trainable made every backward pass compute and accumulate weight
-    # gradients for all 9.15M of them, work no method uses: IG and GradientSHAP
+    # gradients for every one of them, work no method uses: IG and GradientSHAP
     # read the input's .grad, Grad-CAM and gradient-rollout read hooked
     # activations. SaliencyMethod._check_input supplies the graph instead.
     for param in model.parameters():
@@ -376,6 +376,35 @@ def xai_setting(cfg, key: str, cli_value, fallback):
         if value is not None:
             return value
     return fallback
+
+
+def ensemble_options(cfg, ig_steps=None, shap_samples=None, ig_batch: int = 4,
+                     shap_batch: int = 4) -> dict:
+    """Integrated Gradients' and GradientSHAP's settings, for `build_ensemble(**...)`.
+
+    ONE FUNCTION BECAUSE THREE SCRIPTS DID NOT ASK. `xai_setting` above was
+    written when the `xai:` block was found to be read by nothing. It was then
+    adopted by `run_xai.py` and `run_faithfulness.py` -- and `run_localization.py`
+    went on passing a literal 24 GradientSHAP samples, while `run_adaptive.py`
+    and `make_figures.py` built the ensemble with no options at all and so took
+    the classes' defaults: 24 samples again, at a batch of 8.
+
+    24 is the setting `configs/sites.yaml` records as unconverged, "relative
+    standard error 0.5689 ... not quotable", beside its request for 200. So the
+    GradientSHAP row of the August localisation table, and every GradientSHAP
+    map in the adaptive ablations, was made at the setting the config exists to
+    forbid, by scripts the RUNBOOK said read the config.
+
+    The batch sizes are fixed at 4, the ones `run_faithfulness.py` and the app
+    use: GradientSHAP draws its baselines and noise per batch, so the batch size
+    is part of what makes two runs produce the same map.
+    """
+    return {
+        "integrated_gradients": {"steps": int(xai_setting(cfg, "ig_steps", ig_steps, 256)),
+                                 "batch_size": int(ig_batch)},
+        "gradient_shap": {"n_samples": int(xai_setting(cfg, "shap_samples", shap_samples, 24)),
+                          "batch_size": int(shap_batch)},
+    }
 
 
 def select_cases(ids, y, n: int, seed: int, log=None):

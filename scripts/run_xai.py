@@ -32,13 +32,13 @@ from src.utils.seed import set_seed  # noqa: E402
 from src.xai import ENSEMBLE_METHODS, build_ensemble, build_method  # noqa: E402
 from src.xai.runner import (  # noqa: E402
     describe_token_geometry,
+    ensemble_options,
     load_case_set,
     load_model,
     model_img_size,
     require_prerequisites,
     resolve_fold,
     training_baselines,
-    xai_setting,
 )
 
 NATIVE_SPACING_MM = 0.3      # ToothFairy3 is isotropic 0.3 mm; nothing is resampled
@@ -168,8 +168,10 @@ def main() -> None:
                     "canal. Localisation cannot resolve what it is being scored "
                     "against; lower model.patch_size.", mm_per_token, CANAL_DIAMETER_MM)
 
-    ig_steps = xai_setting(cfg, "ig_steps", args.ig_steps, 256)
-    shap_samples = xai_setting(cfg, "shap_samples", args.shap_samples, 24)
+    options = ensemble_options(cfg, ig_steps=args.ig_steps, shap_samples=args.shap_samples,
+                               ig_batch=args.ig_batch, shap_batch=args.shap_batch)
+    ig_steps = options["integrated_gradients"]["steps"]
+    shap_samples = options["gradient_shap"]["n_samples"]
     log.info("IG: %d steps at batch %d | GradientSHAP: %d samples at batch %d",
              ig_steps, args.ig_batch, shap_samples, args.shap_batch)
     if shap_samples < 128:
@@ -184,9 +186,7 @@ def main() -> None:
     names = list(args.methods) + (["lime3d"] if args.lime else [])
     methods = build_ensemble(
         model, device, names=tuple(n for n in names if n != "lime3d"),
-        mean_volume=mean_volume, baselines=baselines,
-        integrated_gradients={"steps": ig_steps, "batch_size": args.ig_batch},
-        gradient_shap={"n_samples": shap_samples, "batch_size": args.shap_batch},
+        mean_volume=mean_volume, baselines=baselines, **options,
     )
     if args.lime:
         methods["lime3d"] = build_method("lime3d", model, device)

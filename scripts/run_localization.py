@@ -50,6 +50,7 @@ from src.xai import ENSEMBLE_METHODS, build_ensemble  # noqa: E402
 from src.xai.localization import competing_structure_ratio, localization_scores  # noqa: E402
 from src.xai.runner import (
     ci_table,
+    ensemble_options,
     has_an_interval,
     load_case_set,
     load_model,
@@ -118,6 +119,8 @@ def main() -> None:
     ap.add_argument("--ig-steps", dest="ig_steps", type=int, default=None,
                     help="default comes from xai.ig_steps in the config")
     ap.add_argument("--ig-batch", dest="ig_batch", type=int, default=4)
+    ap.add_argument("--shap-samples", dest="shap_samples", type=int, default=None,
+                    help="default comes from xai.shap_samples in the config")
     ap.add_argument("--topk", type=float, default=0.001, help="fraction of voxels kept for IoU/Dice")
     args = ap.parse_args()
 
@@ -141,7 +144,8 @@ def main() -> None:
     # which the label builder still writes. It is no longer a model output, but
     # it is the right filter: the sites where the canal is genuinely the
     # limiting structure are the ones where the explanation has something to
-    # point at. 408 of the 478 infeasible mandibular sites are nerve-limited.
+    # point at. Of the 409 infeasible sites that need an implant, 372 are
+    # nerve-limited.
     labels = all_target_names(cfg)
     default_label = ("available_height_mm" if "available_height_mm" in labels
                      else ("feasible" if is_sites else "implant"))
@@ -167,13 +171,19 @@ def main() -> None:
              "anatomy (nerve vs jawbone)" if is_sites else "restoration masks")
 
     baselines, mean_volume = training_baselines(cfg, n=16, device=device, seed=cfg.seed, fold=fold)
-    methods = build_ensemble(
-        model, device, names=tuple(args.methods),
-        mean_volume=mean_volume, baselines=baselines,
-        integrated_gradients={"steps": xai_setting(cfg, "ig_steps", args.ig_steps, 256),
-                              "batch_size": args.ig_batch},
-        gradient_shap={"n_samples": 24, "batch_size": 4},
-    )
+    # From the `xai:` block, like every other XAI script. This one passed a
+    # literal 24 GradientSHAP samples until v3.13.0 -- see `ensemble_options`.
+    options = ensemble_options(cfg, ig_steps=args.ig_steps, shap_samples=args.shap_samples,
+                               ig_batch=args.ig_batch)
+    shap_samples = options["gradient_shap"]["n_samples"]
+    log.info("IG: %d steps | GradientSHAP: %d samples", options["integrated_gradients"]["steps"],
+             shap_samples)
+    if "gradient_shap" in args.methods and shap_samples < 128:
+        log.warning("GradientSHAP at %d samples: the 24-sample setting measured a relative "
+                    "standard error of 0.5689 and was not quotable. Raise xai.shap_samples "
+                    "before reporting its row from this run.", shap_samples)
+    methods = build_ensemble(model, device, names=tuple(args.methods),
+                             mean_volume=mean_volume, baselines=baselines, **options)
 
     cases = load_case_set(cfg, "test", dataset, fold=fold)
     ids, y = cases.ids, cases.y
@@ -265,7 +275,11 @@ def main() -> None:
             scores = localization_scores(saliency, masks[primary], k_fraction=args.topk)
             record = {"case_id": case_id, "patient_id": pid, "method": name,
                       "label": label, "target_value": want,
-                      "structure": primary, **scores}
+                      "structure": primary, **scores,
+                      # In the row: a GradientSHAP figure made at 24 samples and one
+                      # made at 200 are otherwise the same line in two files.
+                      "ig_steps": options["integrated_gradients"]["steps"],
+                      "shap_samples": shap_samples}
             record.update({f"coverage_{k}": v for k, v in coverage.items()})
             for other in others:
                 record[f"vs_{other}"] = competing_structure_ratio(

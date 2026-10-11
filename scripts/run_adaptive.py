@@ -49,6 +49,7 @@ from src.xai.calibration import (  # noqa: E402
     uncertainty,
 )
 from src.xai.runner import (
+    ensemble_options,
     explanation_target,
     load_case_set,
     load_model,
@@ -254,8 +255,11 @@ def main() -> None:
     # so a row reports its target in the unit that target is measured in.
     test_report = to_report_units(test_logits, spec, temperature)
 
+    # From the `xai:` block. Built with no options until v3.13.0, which meant
+    # GradientSHAP's class default of 24 samples -- see `ensemble_options`.
+    options = ensemble_options(cfg)
     methods = build_ensemble(model, device, names=tuple(args.methods),
-                             mean_volume=mean_volume, baselines=baselines)
+                             mean_volume=mean_volume, baselines=baselines, **options)
 
     rows, per_case = [], []
     for i, pid in enumerate([] if args.from_csv else ids):
@@ -290,6 +294,8 @@ def main() -> None:
             "eval_metric": EVAL_METRIC,
             "baseline_kind": args.baseline,
             "score": args.score,
+            "ig_steps": options["integrated_gradients"]["steps"],
+            "shap_samples": options["gradient_shap"]["n_samples"],
             "fused_eval": result["fused_eval"],
             "uniform_eval": result["uniform_eval"],
             "beats_best_individual": result["beats_best_individual"],
