@@ -71,6 +71,7 @@ from src.train.targets import (  # noqa: E402
 from src.utils.config import artifacts_dir, load_config  # noqa: E402
 from src.utils.log import get_logger  # noqa: E402
 from src.utils.seed import set_seed, worker_init_fn  # noqa: E402
+from src.utils.workers import workers_that_fit  # noqa: E402
 from src.xai.runner import model_img_size  # noqa: E402
 
 log = get_logger("train_script")
@@ -163,6 +164,7 @@ def make_loaders(cfg, splits, patient_ids, y, cache_dir, args):
             preload=args.preload,
             seed=cfg.seed,
         )
+        fit_workers(args, dataset, cfg.train.batch_size)
         loaders[name] = DataLoader(
             dataset,
             batch_size=cfg.train.batch_size,
@@ -174,6 +176,16 @@ def make_loaders(cfg, splits, patient_ids, y, cache_dir, args):
             persistent_workers=args.num_workers > 0,
         )
     return loaders, matrices
+
+
+def fit_workers(args, dataset, batch_size: int) -> None:
+    """Drop `args.num_workers` to 0 when this machine's shared memory cannot carry the batches."""
+    if not args.num_workers or not len(dataset):
+        return
+    workers, why = workers_that_fit(args.num_workers, dataset[0], int(batch_size))
+    if why:
+        log.warning(why)
+        args.num_workers = workers
 
 
 def make_site_loaders(cfg, splits, sites, cache_dir, args, targets):
@@ -199,6 +211,7 @@ def make_site_loaders(cfg, splits, sites, cache_dir, args, targets):
             cache_dir, subset, targets=targets, patch_size=patch,
             augment=augment if name == "train" else None, seed=cfg.seed,
         )
+        fit_workers(args, dataset, cfg.train.batch_size)
         loaders[name] = DataLoader(
             dataset,
             batch_size=cfg.train.batch_size,

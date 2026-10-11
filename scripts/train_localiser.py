@@ -34,6 +34,7 @@ from src.train.loop import cosine_warmup  # noqa: E402
 from src.utils.config import load_config  # noqa: E402
 from src.utils.log import get_logger  # noqa: E402
 from src.utils.seed import set_seed, worker_init_fn  # noqa: E402
+from src.utils.workers import workers_that_fit  # noqa: E402
 
 log = get_logger("train_localiser")
 
@@ -43,6 +44,8 @@ def main() -> None:
     ap.add_argument("--config", default="configs/localiser.yaml")
     ap.add_argument("--fold", type=int, required=True)
     ap.add_argument("--epochs", type=int, default=None)
+    ap.add_argument("--num-workers", dest="num_workers", type=int, default=None,
+                    help="DataLoader workers (default: localiser.num_workers in the config)")
     ap.add_argument("--out", default=None)
     args = ap.parse_args()
 
@@ -54,10 +57,15 @@ def main() -> None:
     log.info("fold %d: %d train, %d val patients | device %s", args.fold,
              len(data["train"]), len(data["val"]), device)
 
+    workers = int(getattr(loc, "num_workers", 0) if args.num_workers is None else args.num_workers)
+    if workers and len(data["train"]):
+        # The same 64 MB /dev/shm that stops the site model's workers stops these.
+        workers, why = workers_that_fit(workers, data["train"][0], int(loc.batch_size))
+        if why:
+            log.warning(why)
     loader = DataLoader(data["train"], batch_size=int(loc.batch_size), shuffle=True,
-                        num_workers=int(getattr(loc, "num_workers", 0)), drop_last=False,
-                        worker_init_fn=worker_init_fn,
-                        persistent_workers=int(getattr(loc, "num_workers", 0)) > 0)
+                        num_workers=workers, drop_last=False,
+                        worker_init_fn=worker_init_fn, persistent_workers=workers > 0)
     model = SiteLocaliser(lcfg).to(device)
     opt = torch.optim.AdamW(model.parameters(), lr=float(loc.lr), weight_decay=float(loc.weight_decay))
     epochs = int(args.epochs or loc.epochs)
