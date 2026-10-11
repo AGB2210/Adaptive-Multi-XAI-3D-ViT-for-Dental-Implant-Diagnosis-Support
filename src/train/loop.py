@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import json
 import math
+import os
 import time
 from pathlib import Path
 
@@ -20,23 +21,50 @@ from src.utils.log import get_logger
 log = get_logger("train")
 
 
-def load_checkpoint_file(path, map_location):
-    """torch.load for our own checkpoints, preferring the safe path.
+# Set to 1 to let `load_checkpoint_file` unpickle a file the safe loader refused.
+ALLOW_UNSAFE_ENV = "CAPSTONE_ALLOW_UNSAFE_CHECKPOINTS"
 
-    weights_only=True refuses to unpickle arbitrary objects, which is what makes
-    a downloaded .pt file safe to open. Our checkpoints also carry plain metadata
-    (epoch, label names, metrics), so if the safe loader rejects one we retry the
-    permissive path and say so -- loudly, because at that point the file is being
-    trusted to run code.
+
+def load_checkpoint_file(path, map_location, allow_unsafe: bool | None = None):
+    """torch.load for a checkpoint, as plain data and nothing else.
+
+    `weights_only=True` refuses to unpickle arbitrary objects, which is what
+    makes a `.pt` file safe to open: a pickle can run code on load. Every
+    checkpoint `Trainer.save_checkpoint` writes is tensors, lists, strings and
+    numbers, and loads this way -- the two that came back from other machines
+    did, one of them written in August, before checkpoints carried their
+    architecture.
+
+    THIS USED TO FALL BACK to `weights_only=False` on any failure, with a
+    warning. That turned the check inside out: the one file the safe loader
+    exists to stop is the one it rejects, and that was the file handed to the
+    unpickler. It was written when every checkpoint came from this project's own
+    rented box. They now arrive from other people's machines, and every research
+    script opens them through here.
+
+    So a rejected file is refused. `allow_unsafe=True`, or the environment
+    variable `CAPSTONE_ALLOW_UNSAFE_CHECKPOINTS=1`, restores the permissive
+    loader for a file you wrote yourself -- a checkpoint of the superseded
+    detection task with a NumPy scalar in it, say. A file that is missing or
+    cannot be opened at all is reported as that, not as a refusal.
     """
     try:
         return torch.load(path, map_location=map_location, weights_only=True)
-    except Exception as exc:  # noqa: BLE001 - any rejection means fall back
-        log.warning(
-            "%s could not be read with weights_only=True (%s); retrying with "
-            "weights_only=False. Only do this for checkpoints you produced yourself.",
-            path, type(exc).__name__,
-        )
+    except OSError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - whatever the safe loader will not read
+        if allow_unsafe is None:
+            allow_unsafe = os.environ.get(ALLOW_UNSAFE_ENV, "") == "1"
+        if not allow_unsafe:
+            raise RuntimeError(
+                f"{path} is not a plain-data checkpoint ({type(exc).__name__}), so it is not "
+                f"opened: unpickling anything else runs whatever code the file carries. A "
+                f"checkpoint written by scripts/train.py loads as plain data; one that does "
+                f"not was re-saved, converted or written by something else. Only for a file "
+                f"you produced yourself: set {ALLOW_UNSAFE_ENV}=1 and run again."
+            ) from exc
+        log.warning("%s: loading with weights_only=False (%s is set). This runs any code "
+                    "the file carries.", path, ALLOW_UNSAFE_ENV)
         return torch.load(path, map_location=map_location, weights_only=False)
 
 
@@ -358,5 +386,6 @@ class Trainer:
             self.optimizer.load_state_dict(ckpt["optimizer"])
             self.scaler.load_state_dict(ckpt["scaler"])
             self.start_epoch = ckpt["epoch"] + 1
-            self.best_macro_auroc = ckpt.get("best_macro_auroc", -1.0)
+            # -inf for the reason given in __init__: skill is unbounded below.
+            self.best_macro_auroc = ckpt.get("best_macro_auroc", float("-inf"))
             log.info("resumed from %s at epoch %d", path, self.start_epoch)
