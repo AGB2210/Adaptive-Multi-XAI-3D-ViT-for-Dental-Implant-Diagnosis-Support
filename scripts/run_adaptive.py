@@ -164,7 +164,13 @@ def main() -> None:
     probs_before = 1.0 / (1.0 + np.exp(-val_bin_logits))
     ece_before, bins_before = expected_calibration_error(probs_before, val_bin_y)
 
-    temperature = fit_temperature(val_bin_logits, val_bin_y)
+    try:
+        temperature = fit_temperature(val_bin_logits, val_bin_y)
+    except ValueError as exc:
+        # A refusal, not a crash: the function declines to return an edge of its
+        # search as a fit. On a split too small to calibrate -- a rehearsal on a
+        # handful of scans -- this used to end the script in a traceback.
+        raise SystemExit(f"{args.checkpoint}: not calibrated, and no calibration.json written. {exc}") from exc
     probs_after = apply_temperature(val_bin_logits, temperature)
     ece_after, bins_after = expected_calibration_error(probs_after, val_bin_y)
 

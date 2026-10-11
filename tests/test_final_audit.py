@@ -348,6 +348,15 @@ class TestSmallerThings:
         assert as_text("+1") == "'+1" and as_text("-1") == "'-1" and as_text("@x") == "'@x"
         assert as_text("ToothFairy3P_339") == "ToothFairy3P_339" and as_text(None) == ""
 
+    def test_a_split_that_cannot_be_calibrated_ends_in_one_line(self):
+        """`fit_temperature` refuses a split with no minimum. `run_adaptive.py` let
+        the refusal out as a traceback: two of five folds of a rehearsal."""
+        text = source("run_adaptive")
+        call = text.index("temperature = fit_temperature(")
+        assert "try:" in text[call - 40:call], "the call sits directly under a try"
+        handler = text[call:call + 700]
+        assert "except ValueError as exc" in handler and "raise SystemExit(" in handler
+
     def test_the_randomisation_printout_names_its_statistics(self):
         text = source("run_faithfulness")
         assert 'f"mean_at_{last_stage}"' in text and '"mean_over_stages"' in text
