@@ -367,6 +367,17 @@ def create_app(settings: Settings) -> FastAPI:
             settings, registry, store, scan_id, tooth, body.target, body.force, progress))
         return json({"job": job.public()}, 202)
 
+    @app.get("/api/scans/{scan_id}/sites/{tooth}/explanations")
+    def saved_explanations(scan_id: str, tooth: int):
+        """What has already been explained at this site, newest first.
+
+        The page asks when a tooth is opened, so an explanation that took a
+        minute to make is shown again and not hidden behind the button that
+        made it.
+        """
+        with errors():
+            return json({"explanations": store.explanations(scan_id, tooth)})
+
     @app.get("/api/scans/{scan_id}/explain/{key}/{method}")
     def get_map(scan_id: str, key: str, method: str):
         with errors():

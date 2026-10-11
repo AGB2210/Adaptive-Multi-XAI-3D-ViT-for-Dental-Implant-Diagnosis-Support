@@ -448,6 +448,36 @@ class TestExplanations:
                           json={"target": "needs_implant"})
         assert res.status_code == 404
 
+    def test_what_was_explained_at_a_site_can_be_asked_for(self, client, files):
+        """The page asks this when a tooth is opened. Without it a saved explanation
+        stayed hidden until Explain was pressed again, and nothing said it was there."""
+        scan_id = analysed(client, files)
+        url = f"/api/scans/{scan_id}/sites/36/explanations"
+        assert client.get(url).json() == {"explanations": []}
+
+        for body in ({"target": "needs_implant", "force": True},
+                     {"target": "available_height_mm", "force": False}):
+            client.post(f"/api/scans/{scan_id}/sites/36/explain", json=body)
+            client.app_state.jobs.join()
+        saved = client.get(url).json()["explanations"]
+        assert [s["target"] for s in saved] == ["available_height_mm", "needs_implant"], "newest first"
+        assert all(s["tooth"] == 36 and s["methods"] and s["routing"] for s in saved)
+        first = client.get(f"/api/scans/{scan_id}/explain/{saved[0]['key']}/{saved[0]['methods'][0]}")
+        assert first.status_code == 200, "a listed explanation's maps are served"
+
+        assert client.get(f"/api/scans/{scan_id}/sites/37/explanations").json() == {"explanations": []}
+        assert client.get("/api/scans/nothere/sites/36/explanations").status_code == 404
+
+    def test_a_half_written_explanation_is_not_listed(self, client, files):
+        scan_id = analysed(client, files)
+        client.post(f"/api/scans/{scan_id}/sites/36/explain", json={"target": "needs_implant", "force": False})
+        client.app_state.jobs.join()
+        broken = client.app_state.store.explain_dir(scan_id, "36-ridge_width_mm-auto")
+        broken.mkdir(parents=True)
+        (broken / "meta.json").write_text("{", encoding="utf-8")
+        saved = client.get(f"/api/scans/{scan_id}/sites/36/explanations").json()["explanations"]
+        assert [s["target"] for s in saved] == ["needs_implant"]
+
 
 class TestNamesFromTheUrl:
     """An id or key in a URL becomes a directory name. On Windows a backslash is

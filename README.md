@@ -166,7 +166,8 @@ from the same function the run scripts print with. No checkpoint or GPU needed.
 4. **Explain** — the adaptive layer on one site: the confidence gate routes it
    to attention rollout alone or to all four methods with agreement-weighted
    fusion, and the fusion weights, IG completeness error and SHAP standard
-   error are shown with the maps.
+   error are shown with the maps. An explanation is kept: opening that tooth
+   again shows the latest one, marked "Saved earlier", without running anything.
 
 A scan whose analysis failed, or was cut short because the server stopped, keeps
 its uploaded files: the page says why it has no result and offers **Analyse

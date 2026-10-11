@@ -181,3 +181,22 @@ class ScanStore:
 
     def explain_dir(self, scan_id: str, key: str) -> Path:
         return self.dir(scan_id) / "explain" / safe_name(key)
+
+    def explanations(self, scan_id: str, tooth: int) -> list[dict]:
+        """Every saved explanation of one site, newest first.
+
+        `explain/` is cleared whenever the scan's predictions are replaced, so
+        whatever is found here was made from the result now on the page.
+        """
+        root = self.dir(scan_id) / "explain"
+        found = []
+        for folder in root.iterdir() if root.is_dir() else []:
+            path = folder / "meta.json"
+            try:
+                meta = json.loads(read_text(path))
+                when = path.stat().st_mtime
+            except (OSError, ValueError):
+                continue                      # still being written, or not an explanation
+            if isinstance(meta, dict) and meta.get("tooth") == int(tooth):
+                found.append((when, meta))
+        return [meta for _, meta in sorted(found, key=lambda item: item[0], reverse=True)]

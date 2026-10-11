@@ -616,6 +616,7 @@ async function selectTooth(tooth, keepView = false) {
     // patch_centre shifts the box a quarter down, so the crest sits high in it.
     S.slice = { x: Math.floor(X / 2), y: Math.floor(Y / 2), z: Math.min(Z - 1, Math.floor(Z / 2) + Math.floor(Z / 4)) };
     setupTargets();
+    showSaved(tooth, token);
   }
   $("viewer-card").hidden = false;
   $("patch-caption").textContent = `· ${S.body.result.model.description.patch_mm} mm cube at tooth ${tooth}, crest near the top`;
@@ -859,6 +860,25 @@ function setupTargets() {
   if (outputs.some((o) => o.name === "available_height_mm")) sel.value = "available_height_mm";
 }
 
+// A site explained earlier comes back as it was left. Its maps are on disk; the
+// panel used to stay empty on reopening a tooth until Explain was pressed, and
+// nothing said that pressing it would cost nothing.
+async function showSaved(tooth, token) {
+  let saved;
+  try {
+    saved = (await getJSON(`/api/scans/${S.scanId}/sites/${tooth}/explanations`)).explanations;
+  } catch (_) {
+    return;                       // the panel stays as it is; Explain still works
+  }
+  if (token !== S.token || S.tooth !== tooth || S.explanation || !saved.length) return;
+  const meta = saved[0];
+  S.explanation = { ...meta, saved: saved.length }; S.maps = {};
+  $("explain-target").value = meta.target;
+  $("explain-force").checked = Boolean(meta.routing && meta.routing.forced);
+  renderExplanation();
+  await showOverlay(meta.methods.includes("fused") ? "fused" : meta.methods[0]);
+}
+
 $("explain-run").addEventListener("click", async () => {
   if (S.tooth === null) return;
   const tooth = S.tooth;
@@ -912,7 +932,8 @@ function renderExplanation() {
   $("explain-routing").replaceChildren(
     "Explaining ", el("b", {}, OUTPUT_LABEL[e.target] || e.target), ". ",
     el("b", {}, r.decision === "ensemble" ? "Four methods with agreement-weighted fusion" : "Attention rollout only"),
-    `: ${why}. Gate ${r.source.replace(" -- ", ", ")}.`);
+    `: ${why}. Gate ${r.source.replace(" -- ", ", ")}.`,
+    e.saved ? ` Saved earlier${e.saved > 1 ? `, the latest of ${e.saved} for this tooth` : ""}.` : "");
 
   if (e.fusion) {
     const entries = Object.entries(e.fusion.weights).sort((a, b) => b[1] - a[1]);
