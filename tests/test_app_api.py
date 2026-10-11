@@ -566,6 +566,26 @@ class TestJobsRunTogether:
         assert queue.get(first.id).status == "done"
         assert queue.get(waiting.id).status == "queued", "a job that had not started must not run"
 
+    def test_finished_jobs_are_not_kept_for_ever(self, monkeypatch):
+        """Each holds its result. The newest per scan and kind stays: a scan with no
+        result reads its reason from it."""
+        from app import jobs
+        from app.jobs import JobQueue
+
+        monkeypatch.setattr(jobs, "KEEP_FINISHED", 5)
+        queue = JobQueue(workers=1)
+        failed = queue.submit("analyse", "old-scan", lambda progress: 1 / 0)
+        queue.join()
+        done = [queue.submit("explain", "busy-scan", lambda progress: {"n": 1}) for _ in range(12)]
+        queue.join()
+        last = queue.submit("explain", "busy-scan", lambda progress: {})
+        queue.join()
+        kept = [j for j in done if queue.get(j.id) is not None]
+        assert len(kept) < len(done) and done[0] not in kept, "the oldest go first"
+        assert queue.get(last.id).status == "done"
+        assert queue.last_finished_for("old-scan", ("analyse",)).id == failed.id, \
+            "the only record of why that scan has no result"
+
     def test_two_scans_are_analysed_side_by_side(self, client, files):
         assert add_model(client, files["ckpt"], files["metrics"]).status_code == 201
         first = upload(client, files["image"], files["mask"]).json()

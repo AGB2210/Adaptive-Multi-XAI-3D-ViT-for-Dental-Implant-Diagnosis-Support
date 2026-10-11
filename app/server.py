@@ -81,6 +81,17 @@ def array_response(array: np.ndarray, **headers) -> Response:
     return Response(array.tobytes(), media_type="application/octet-stream", headers=h)
 
 
+def as_text(value) -> str:
+    """A text cell a spreadsheet will show and not evaluate.
+
+    The patient id in the report is taken from the uploaded file's name, and a
+    cell that starts with = + - or @ is a formula to Excel and to LibreOffice.
+    A leading apostrophe is their own mark for "this is text".
+    """
+    text = "" if value is None else str(value)
+    return "'" + text if text[:1] in ("=", "+", "-", "@") else text
+
+
 def attachment(name: str) -> str:
     """Content-Disposition for a download named after an uploaded file.
 
@@ -410,12 +421,12 @@ def create_app(settings: Settings) -> FastAPI:
             truth = s.get("truth") or {}
             v = s["verdict"]
             writer.writerow([
-                meta["patient_id"], s["tooth"], v["status"], out.get("needs_implant"),
+                as_text(meta["patient_id"]), s["tooth"], v["status"], out.get("needs_implant"),
                 out.get("available_height_mm"), out.get("ridge_width_mm"),
                 rules["min_height_mandible_mm"], rules["min_width_mm"],
-                "; ".join(v.get("reasons", [])), s.get("source"), s.get("method"),
+                as_text("; ".join(v.get("reasons", []))), s.get("source"), s.get("method"),
                 truth.get("needs_implant"), truth.get("available_height_mm"),
-                truth.get("ridge_width_mm"), result["model"]["name"], "yes"])
+                truth.get("ridge_width_mm"), as_text(result["model"]["name"]), "yes"])
         name = f"{meta['patient_id']}_implant_sites.csv"
         return Response(buf.getvalue(), media_type="text/csv",
                         headers={"Content-Disposition": attachment(name)})

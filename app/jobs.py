@@ -29,6 +29,11 @@ from src.utils.log import get_logger
 
 log = get_logger("app.jobs")
 
+# Finished jobs kept for the page to read back. Every job holds its result, and
+# an analysis result is the whole table of a scan, so a server left running kept
+# every one it had ever produced.
+KEEP_FINISHED = 200
+
 
 @dataclass
 class Job:
@@ -64,10 +69,30 @@ class JobQueue:
         job = Job(id=uuid.uuid4().hex[:12], kind=kind, subject=subject)
         with self._lock:
             self._jobs[job.id] = job
+            self._forget_old()
             subject_lock = self._subject_locks[subject]
             self._futures = [f for f in self._futures if not f.done()]
             self._futures.append(self._pool.submit(self._run, job, fn, subject_lock))
         return job
+
+    def _forget_old(self) -> None:
+        """Drop the oldest finished jobs beyond `KEEP_FINISHED`. Call with the lock held.
+
+        The latest finished job of each kind on each scan is never dropped:
+        `last_finished_for` is how a scan with no result says why it has none.
+        """
+        ended = sorted((j for j in self._jobs.values() if j.finished is not None),
+                       key=lambda j: j.finished)
+        excess = len(ended) - KEEP_FINISHED
+        if excess <= 0:
+            return
+        latest = {(j.subject, j.kind): j.id for j in ended}
+        for job in ended:
+            if excess <= 0:
+                break
+            if latest[(job.subject, job.kind)] != job.id:
+                del self._jobs[job.id]
+                excess -= 1
 
     def get(self, job_id: str) -> Job | None:
         with self._lock:

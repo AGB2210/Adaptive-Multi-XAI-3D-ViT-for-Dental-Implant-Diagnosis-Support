@@ -134,6 +134,7 @@ const S = {
   patch: null,
   overview: null,
   explanation: null,
+  explaining: null,    // the tooth an Explain request is running for
   maps: {},
   overlay: "",
   slice: { x: 48, y: 48, z: 72 },
@@ -870,7 +871,9 @@ async function showSaved(tooth, token) {
   } catch (_) {
     return;                       // the panel stays as it is; Explain still works
   }
-  if (token !== S.token || S.tooth !== tooth || S.explanation || !saved.length) return;
+  // Not over a request the person has just made: Explain pressed before this
+  // list arrived would otherwise show the older result under a running bar.
+  if (token !== S.token || S.tooth !== tooth || S.explanation || S.explaining === tooth || !saved.length) return;
   const meta = saved[0];
   S.explanation = { ...meta, saved: saved.length }; S.maps = {};
   $("explain-target").value = meta.target;
@@ -884,7 +887,10 @@ $("explain-run").addEventListener("click", async () => {
   const tooth = S.tooth;
   const button = $("explain-run");
   button.disabled = true;
-  $("explain-result").hidden = true;
+  S.explaining = tooth;
+  S.explanation = null; S.maps = {}; S.overlay = "";
+  renderExplanation();
+  drawPlanes();
   try {
     const res = await postJSON(`/api/scans/${S.scanId}/sites/${tooth}/explain`,
       { target: $("explain-target").value, force: $("explain-force").checked });
@@ -902,6 +908,7 @@ $("explain-run").addEventListener("click", async () => {
     showProgress("explain-progress", { status: "failed", error: err.message, progress: 1 });
   } finally {
     button.disabled = false;
+    if (S.explaining === tooth) S.explaining = null;
   }
 });
 
