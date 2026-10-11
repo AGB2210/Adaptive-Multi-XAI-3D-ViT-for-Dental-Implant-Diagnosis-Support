@@ -104,7 +104,19 @@ def _load(path: str | Path, dtype, what: str = "scan") -> tuple[np.ndarray, tupl
 
 
 # A CBCT has thousands of grey levels; ToothFairy3's label map has 77 classes.
+# Two bounds, because the two mistakes are not symmetric. A file is taken for a
+# label map only under 100 levels, so that an image saved at 8 bits -- 256 grey
+# levels from zero up -- is not told it is a segmentation. A mask is taken for
+# something else only above 256, so that a label map with more classes than
+# ToothFairy3's still loads.
+FEWEST_GREY_LEVELS = 100
 MOST_LABELS = 256
+
+
+def levels_in(volume: np.ndarray) -> np.ndarray:
+    """The distinct values of `volume`, read from about 64 voxels along each axis."""
+    step = max(1, int(np.ceil(max(volume.shape) / 64)))
+    return np.unique(np.asarray(volume[::step, ::step, ::step]))
 
 
 def looks_like_a_label_map(image: np.ndarray) -> int | None:
@@ -112,12 +124,11 @@ def looks_like_a_label_map(image: np.ndarray) -> int | None:
 
     A mask picked as the scan loads, normalises and is predicted on like any
     volume, and fourteen confident verdicts come back about an image of class
-    indices. Read from every seventh voxel along each axis, which is ample to
-    tell 77 integers from a scan.
+    indices. Read from a thinned copy, which is ample to tell 77 integers from
+    a scan.
     """
-    sample = np.asarray(image[::7, ::7, ::7])
-    values = np.unique(sample)
-    if values.size <= MOST_LABELS and float(values.min()) >= 0 and np.all(values == np.round(values)):
+    values = levels_in(image)
+    if values.size < FEWEST_GREY_LEVELS and float(values.min()) >= 0 and np.all(values == np.round(values)):
         return int(values.size)
     return None
 
@@ -155,7 +166,7 @@ def prepare_scan(
     mask = None
     if mask_path is not None:
         mask, mask_spacing = _load(mask_path, np.int16, "mask")
-        seen = np.unique(mask[::7, ::7, ::7])
+        seen = levels_in(mask)
         if int(seen.min()) < 0 or seen.size > MOST_LABELS:
             # The scan picked a second time, as its own mask. It used to get as
             # far as counting class voxels and fail on a negative index.

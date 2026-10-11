@@ -119,6 +119,17 @@ class TestTheVolumeIsTheCachedVolume:
             prepare_scan(mask, None, CLIP, AIR, 0.3, 0.02, sign=-1)
         assert prepare_scan(image, mask, CLIP, AIR, 0.3, 0.02).volume.shape == toy_mask().shape
 
+    def test_an_image_saved_at_eight_bits_is_not_called_a_mask(self):
+        """256 grey levels from zero up is a coarse image, not a label map."""
+        from src.inference.scan import looks_like_a_label_map
+
+        rng = np.random.default_rng(0)
+        assert looks_like_a_label_map(rng.integers(0, 256, (40, 40, 40)).astype(np.float32)) is None
+        assert looks_like_a_label_map(rng.integers(0, 78, (40, 40, 40)).astype(np.float32)) == 78
+        assert looks_like_a_label_map(rng.integers(0, 78, (300, 300, 200)).astype(np.float32)) == 78
+        assert looks_like_a_label_map(np.zeros((40, 40, 40), np.float32)) == 1
+        assert looks_like_a_label_map(rng.normal(0, 400, (40, 40, 40)).astype(np.float32)) is None
+
     def test_a_scan_picked_as_its_own_mask_is_refused(self, tmp_path):
         """It reached the orientation vote and died there: "'list' argument must
         have no negative elements"."""
