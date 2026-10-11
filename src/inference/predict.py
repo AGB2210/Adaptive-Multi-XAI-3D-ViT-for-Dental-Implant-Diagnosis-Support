@@ -111,6 +111,9 @@ def verdict(site: dict, bundle_info: dict, rules: dict) -> dict:
     if _finite(w) and WIDTH in mae and abs(w - width_rule) < mae[WIDTH]:
         near.append(f"width within {mae[WIDTH]:.1f} mm (validation MAE) of the rule")
 
+    # Both on the reported, temperature-scaled scale: `need_p` came through
+    # `to_report_units` with the bundle's temperature, and the threshold through
+    # `ModelBundle.reported_thresholds`. One raw and one scaled was the fault.
     need_p = out.get("needs_implant")
     threshold = bundle_info.get("thresholds", {}).get("needs_implant", 0.5)
     needs = None if need_p is None else bool(need_p >= threshold)

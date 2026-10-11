@@ -13,6 +13,7 @@ import numpy as np
 from app.registry import ModelRegistry
 from app.settings import Settings
 from app.store import ScanStore
+from src.inference.checkpoint import thresholds_at_temperature
 from src.inference.explain import explain_patch
 from src.inference.predict import as_input, predict_sites, score_sites, site_patch
 from src.inference.scan import prepare_scan
@@ -29,8 +30,21 @@ def to_uint8(values: np.ndarray, lo: float, hi: float) -> np.ndarray:
 
 
 def bundle_info(model_description: dict) -> dict:
-    """What a verdict needs from the model, taken from its stored description."""
-    return {"thresholds": model_description.get("decision_thresholds") or {},
+    """What a verdict needs from the model, taken from its stored description.
+
+    `decision_thresholds` there is on the scale of the probabilities stored
+    beside it -- temperature-scaled -- which is the scale `verdict` compares on.
+    See `ModelBundle.reported_thresholds`.
+
+    A result analysed before v3.13.0 is still on disk with the threshold as the
+    file wrote it, on the unscaled probability, and no `decision_thresholds_raw`
+    beside it. That one is moved here, so an old scan is judged like a new one
+    without being analysed again.
+    """
+    thresholds = model_description.get("decision_thresholds") or {}
+    if thresholds and "decision_thresholds_raw" not in model_description:
+        thresholds = thresholds_at_temperature(thresholds, model_description.get("temperature") or 1.0)
+    return {"thresholds": thresholds,
             "mae": model_description.get("validation_mae_mm") or {}}
 
 

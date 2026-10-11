@@ -224,6 +224,23 @@ class ModelBundle:
     def grid_size(self) -> tuple[int, int, int]:
         return tuple(self.model.grid_size)
 
+    def reported_thresholds(self) -> dict:
+        """The decision thresholds, on the scale the probabilities are reported in.
+
+        `self.thresholds` is what training wrote: the F1-optimal cut on the RAW
+        sigmoid of the logit, which is also the scale `pool_cv.py` applies it
+        on. Everything this bundle reports is temperature-scaled. Comparing one
+        with the other moves the decision -- with T = 1.49 and a threshold of
+        0.901, a site needed a raw probability of 0.964 to be called "needs an
+        implant", and on the October fold 0 that changed 8 of 146 such calls on
+        its test patients and 12 of 140 on validation.
+
+        Both scales are monotone in the logit, so the validated decision is
+        `logit >= logit(threshold)`, and on the reported scale that is the
+        threshold below. With no calibration T is 1 and nothing changes.
+        """
+        return thresholds_at_temperature(self.thresholds, self.temperature)
+
     def describe(self, spacing_mm: float) -> dict:
         grid = self.grid_size[0]
         return {
@@ -243,19 +260,35 @@ class ModelBundle:
             "calibrated": self.calibration_source is not None,
             "calibration_source": self.calibration_source,
             "gate": self.gate,
-            "decision_thresholds": self.thresholds,
+            # On the scale of the probabilities shown beside them; the values
+            # training wrote are kept under their own name.
+            "decision_thresholds": self.reported_thresholds(),
+            "decision_thresholds_raw": dict(self.thresholds),
             "validation_mae_mm": self.mae,
             "metrics_source": self.metrics_source,
         }
 
 
+def thresholds_at_temperature(thresholds: dict, temperature: float) -> dict:
+    """Thresholds tuned on sigmoid(logit), moved to the scale of sigmoid(logit / T)."""
+    t = float(temperature)
+    if t == 1.0:
+        return dict(thresholds)
+    out = {}
+    for name, value in thresholds.items():
+        p = min(max(float(value), 1e-9), 1.0 - 1e-9)
+        out[name] = float(1.0 / (1.0 + np.exp(-np.log(p / (1.0 - p)) / t)))
+    return out
+
+
 def load_checkpoint_dict(path: str | Path, allow_unsafe: bool = False) -> dict:
     """torch.load, refusing to unpickle arbitrary objects unless told otherwise.
 
-    `src.train.loop.load_checkpoint_file` falls back to the permissive loader
-    with a warning, which is right for a file this project wrote on its own
-    rented box. A file picked in a browser is not that, and the permissive
-    loader runs whatever code the pickle carries.
+    The permissive loader runs whatever code the pickle carries, and a file
+    picked in a browser is not to be trusted with that. The research scripts
+    refuse the same way since v3.13.0 (`src.train.loop.load_checkpoint_file`);
+    here the way round it is a setting in the app's config, there an
+    environment variable.
     """
     try:
         return torch.load(str(path), map_location="cpu", weights_only=True)
