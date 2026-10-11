@@ -323,7 +323,7 @@ def main() -> None:
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     log.info("device=%s model=%s", device, cfg.model.name)
     if device.type == "cpu":
-        log.warning("no CUDA device: a 12-layer 3D ViT on CPU is impractical for a full run")
+        log.warning("no CUDA device: a 3D ViT on CPU is impractical for a full run")
 
     # A cross-validation round MUST get its own directory. Without the fold in
     # the name every round writes over the last one, a five-fold run leaves a
@@ -359,7 +359,8 @@ def main() -> None:
             sites = None
         log.info("%d patients with both labels and a cached volume", len(patient_ids))
         if not patient_ids:
-            raise SystemExit("no cached volumes found -- run scripts/build_cache.py first")
+            raise SystemExit("no cached volumes found -- run scripts/"
+                             f"{'build_site_cache' if sites_csv else 'build_cache'}.py first")
 
         if args.fold is None:
             splits = build_splits(cfg, patient_ids, y, labels, force=args.new_splits)
@@ -477,8 +478,13 @@ def main() -> None:
     if best.exists():
         trainer.load_checkpoint(best, resume=False)
 
-    def score(split):
+    def score(split, thresholds=None):
         """Binary metrics on the binary block, millimetre metrics on the rest.
+
+        `thresholds` are the validation split's, passed when scoring TEST.
+        Without them `evaluate` tunes the F1 threshold on the split it is
+        given, which is right for validation and a leak for test: `--test`
+        reported a test F1 at a threshold chosen on the test patients.
 
         Running `evaluate` over every column treated 18.0 mm as a probability:
         it reported available_height_mm at "prevalence 20.57" with an AP of
@@ -510,6 +516,7 @@ def main() -> None:
                 )
             res["classification"] = evaluate(
                 y[:, :n_bin], out[:, :n_bin], binary_names,
+                thresholds=thresholds,
                 n_boot=cfg.eval.bootstrap_n, ci=cfg.eval.bootstrap_ci,
                 groups=groups)
         if mm_names:
@@ -548,7 +555,7 @@ def main() -> None:
     # or not you tuned a threshold on it.
     if args.test and "test" in loaders:
         log.warning("scoring the TEST split -- do this once, after model selection is final")
-        test_res, _, _ = score("test")
+        test_res, _, _ = score("test", thresholds=(val_res.get("classification") or {}).get("thresholds"))
         if "classification" in test_res:
             print("\n" + format_metrics(test_res["classification"], binary_names,
                                         f"{cfg.model.name.upper()} -- test"))

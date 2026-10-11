@@ -212,7 +212,16 @@ def main() -> None:
 
     if rows:
         manifest = pd.DataFrame(rows)
-        manifest.to_csv(out_dir.parent / "site_cache_manifest.csv", index=False)
+        # Merged into the manifest that is there. The build is resumable, and a
+        # run that built the last 508 volumes wrote its own 518 rows over the 14
+        # an earlier run had recorded: the provenance of every volume built
+        # before the last interruption went with it.
+        path = out_dir.parent / "site_cache_manifest.csv"
+        if path.is_file() and not args.force:
+            old = pd.read_csv(path, dtype={"patient_id": str})
+            old = old[~old.patient_id.isin(set(manifest.patient_id))]
+            manifest = pd.concat([old, manifest], ignore_index=True).sort_values("patient_id")
+        manifest.to_csv(path, index=False)
         good = manifest[manifest.status == "ok"]
         log.info("cached %d scans, %.1f GB total, %d skipped",
                  len(good), good.mb.sum() / 1000.0, skipped)

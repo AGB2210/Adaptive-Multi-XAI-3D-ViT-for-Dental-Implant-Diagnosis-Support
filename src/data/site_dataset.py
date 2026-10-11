@@ -215,7 +215,7 @@ class SitePatchDataset(Dataset):
         if missing:
             raise FileNotFoundError(
                 f"{len(missing)} of {len(wanted)} cached volumes missing under "
-                f"{self.cache_dir} (first few: {missing[:5]}). Run scripts/build_cache.py."
+                f"{self.cache_dir} (first few: {missing[:5]}). Run scripts/build_site_cache.py."
             )
         self._open: dict[str, np.ndarray] = {}
 

@@ -106,8 +106,10 @@ def read_predictions(path: Path, folds: list, labels: list[str], n_bin: int, pre
     (`pred_`), not the threshold. The thresholds are carried over from the
     pooled json this run wrote at the time, `previous`, when it is there and
     describes the same number of cases; otherwise they are recorded as unknown.
-    The truth columns were written at six decimals, so a figure can differ from
-    the original in the seventh.
+    Truths and predictions were written at six decimals, which moves a rank
+    here and there: on the August rows AUROC came back within 7e-7 of the
+    original and AP within 6e-5, and F1, the millimetre errors and every
+    interval to the digit.
 
     Returns what the checkpoint loop produces, plus a `source` record for the
     output file.
@@ -179,7 +181,9 @@ def main() -> None:
     ap.add_argument("--folds", type=int, default=5)
     ap.add_argument("--runs", default=None,
                     help="directory holding cv_fold0..N (default: <train.out_dir>)")
-    ap.add_argument("--num-workers", dest="num_workers", type=int, default=0)
+    ap.add_argument("--batch-size", dest="batch_size", type=int, default=None,
+                    help="patches per forward pass (default: train.batch_size, which is sized "
+                         "for the training card; lower it to pool on a smaller one)")
     ap.add_argument("--out", default=None, help="where to write pooled metrics json")
     ap.add_argument("--from-predictions", dest="from_predictions", nargs="?", const="", default=None,
                     metavar="CSV",
@@ -249,7 +253,8 @@ def main() -> None:
             model.load_state_dict(ckpt["model"])
             model.to(device).eval()
 
-            logits = predict_case_logits(model, cases, device, batch_size=cfg.train.batch_size)
+            logits = predict_case_logits(model, cases, device,
+                                         batch_size=args.batch_size or cfg.train.batch_size)
             # Sigmoid the BINARY block only, and un-standardise the millimetre block
             # with this round's own scaler. Sigmoiding the whole row -- which this
             # script did until the millimetre metrics below were checked against a
