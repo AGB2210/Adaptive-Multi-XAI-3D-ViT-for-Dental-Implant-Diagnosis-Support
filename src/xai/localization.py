@@ -84,9 +84,9 @@ def _as_numpy(x) -> np.ndarray:
 def pointing_game(saliency, mask) -> bool:
     """Does the single highest-attribution voxel fall inside the mask?
 
-    Strict, unsmoothed, and the standard formulation. With ties (common for
-    upsampled token maps, where a whole 16 mm block shares one value) argmax
-    takes the first, which is arbitrary but not biased toward the mask.
+    Strict, unsmoothed, and the standard formulation. With ties (possible for
+    an upsampled token map, whose resolution is one 2.4 mm token) argmax takes
+    the first, which is arbitrary but not biased toward the mask.
     """
     s, m = _as_numpy(saliency), _as_numpy(mask) > 0
     if not m.any():

@@ -410,8 +410,10 @@ def format_regression(metrics: dict, title: str = "") -> str:
 
 
 def validation_skill(y_true: np.ndarray, out: np.ndarray, spec: TargetSpec,
-                     binary_metrics: dict | None = None) -> tuple[float, dict]:
-    """One number to select a checkpoint on, when the heads are not commensurable.
+                     binary_metrics: dict | None = None) -> tuple[float, dict, list[str]]:
+    """(skill, the heads that went into it, the heads that did not).
+
+    One number to select a checkpoint on, when the heads are not commensurable.
 
     Macro AUROC cannot rank a hybrid model -- it says nothing about the
     millimetre heads -- and MAE cannot either, for the mirror reason. Selecting

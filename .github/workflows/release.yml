@@ -1,10 +1,12 @@
 # Runs when a v* tag is pushed. Tagging and pushing are done by hand; this
 # workflow only judges what arrives.
 #
-# It re-runs the full CI gate rather than trusting a green tick elsewhere: CI
-# and Release judge a commit independently, so a tag can point at a commit CI
-# never approved. The tag must also agree with VERSION — a release that calls
-# itself something other than what the code reports is worse than no release.
+# It re-runs the version check, the import check, the linter and the tests
+# rather than trusting a green tick elsewhere: CI and Release judge a commit
+# independently, so a tag can point at a commit CI never approved. (CI's three
+# slower gates -- configs, synthetic training, millimetres -- are not repeated
+# here.) The tag must also agree with VERSION — a release that calls itself
+# something other than what the code reports is worse than no release.
 
 name: Release
 
@@ -47,6 +49,12 @@ jobs:
             echo "::error::tag v$tag disagrees with VERSION $file — run scripts/version.py --set $tag and commit before tagging"
             exit 1
           fi
+
+      - name: Version is the single source of truth
+        run: python scripts/version.py --check
+
+      - name: Every module imports
+        run: python scripts/check_imports.py
 
       - name: Lint
         run: ruff check .

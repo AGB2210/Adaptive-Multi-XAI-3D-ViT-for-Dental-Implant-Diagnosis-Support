@@ -18,7 +18,8 @@ exist to resolve. Read `model.grid_size` rather than recomputing it.
 Design notes:
   * Dense global attention, not windowed. Attention rollout has well-defined maths
     on dense attention; rollout across shifted windows does not. The stem's
-    stride-2 downsampling is what keeps the token count at a tractable 512.
+    stride-2 downsampling is what keeps the token count tractable: 1,728 on
+    the site task, 512 on the superseded whole-volume one.
   * Every block can store its (B, heads, T, T) attention weights behind a flag,
     and caches its own input/output activations for hook-based attribution.
     The XAI stack depends on this; training only checks that it works.

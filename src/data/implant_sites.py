@@ -386,7 +386,7 @@ def measure_site(
 
 
 def ridge_width(mask, centre, crest_z: int, jaw: str, spacing,
-                probe_mm: float = 2.0, search_mm: float = 20.0) -> float:
+                probe_mm: float = 2.0, search_mm: float = 20.0) -> tuple[float, bool]:
     """Bucco-lingual bone thickness in a slice a little below (or above) the crest.
 
     Probed a couple of millimetres into the bone rather than exactly at the crest,
@@ -457,7 +457,7 @@ def ridge_width(mask, centre, crest_z: int, jaw: str, spacing,
     return min(widths), fell_back
 
 
-def run_through(line: np.ndarray, index: int) -> int:
+def run_through(line: np.ndarray, index: int) -> tuple[int, bool]:
     """Length of the contiguous True run containing `index`.
 
     If `index` is not inside a run, the nearest run is measured instead: an arch

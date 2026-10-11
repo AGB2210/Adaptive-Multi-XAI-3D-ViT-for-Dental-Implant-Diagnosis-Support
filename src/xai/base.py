@@ -63,8 +63,8 @@ class SaliencyMethod(ABC):
         # The autograd graph must hang off the INPUT, not off the parameters.
         # Grad-CAM and gradient-rollout call .backward() on this tensor directly;
         # without requires_grad here they would depend on the model's weights
-        # requiring grad, which makes every backward pass also compute 9.15M
-        # weight gradients that no method ever reads.
+        # requiring grad, which makes every backward pass also compute a
+        # gradient for every weight, and no method ever reads those.
         if not volume.requires_grad:
             volume = volume.detach().requires_grad_(True)
         return volume
@@ -73,8 +73,8 @@ class SaliencyMethod(ABC):
     def grid_size(self) -> tuple[int, int, int]:
         """Patch grid taken from the model, never assumed.
 
-        The default config gives 8x8x8, but a different patch_size or img_size
-        changes it, so it is always derived.
+        12x12x12 on the site task and 8x8x8 on the superseded one: patch_size
+        and img_size both change it, so it is always derived.
         """
         grid = getattr(self.model, "grid_size", None)
         if grid is None:
