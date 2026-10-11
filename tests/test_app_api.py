@@ -154,6 +154,14 @@ class TestModels:
         assert res.status_code == 400 and "vit3d" in res.json()["detail"]
         assert client.get("/api/models").json() == []
 
+    def test_a_refusal_names_the_file_that_was_picked(self, client, tmp_path):
+        """The copy is kept as `model.pt`, and the message used to say that."""
+        bad = tmp_path / "fold3_final.pt"
+        bad.write_bytes(b"not a checkpoint at all")
+        res = add_model(client, bad)
+        assert res.status_code == 400
+        assert "fold3_final.pt" in res.json()["detail"] and "model.pt" not in res.json()["detail"]
+
     def test_an_unrecognised_companion_is_refused(self, client, files, tmp_path):
         other = tmp_path / "notes.txt"
         other.write_text("hello")
@@ -391,6 +399,35 @@ class TestAnalysis:
         body = client.get(f"/api/scans/{scan_id}").json()
         assert "failed" not in body
         assert len(body["result"]["sites"]) == 14 and body["result"]["model"]
+
+    def test_why_a_scan_failed_is_still_known_after_a_restart(self, files, tmp_path):
+        """The job that failed is in memory. Stop the server and the scan was left
+        with "its analysis failed, or the server was stopped" and no reason."""
+        def serve():
+            settings = load_settings("configs/app.yaml", data_dir=str(tmp_path / "data"), device="cpu")
+            app = create_app(settings)
+            return app, TestClient(app, base_url=f"http://{settings.host}:{settings.port}")
+
+        app, first = serve()
+        with first:
+            assert add_model(first, files["ckpt"]).status_code == 201
+            scan_id = upload(first, files["image"]).json()["scan"]["id"]
+            app.state.jobs.join()
+            said = first.get(f"/api/scans/{scan_id}").json()["failed"]["error"]
+            assert "localiser" in said
+
+        app, again = serve()                          # the same data folder, a new process
+        with again:
+            body = again.get(f"/api/scans/{scan_id}").json()
+            assert "result" not in body and body["failed"]["error"] == said
+            # Analysed properly, the reason goes.
+            loc = write_tiny_localiser(tmp_path / "localiser" / "localiser_best.pt")
+            assert add_model(again, loc, kind="localiser").status_code == 201
+            assert again.post(f"/api/scans/{scan_id}/analyse").status_code == 202
+            app.state.jobs.join()
+            body = again.get(f"/api/scans/{scan_id}").json()
+            assert "failed" not in body and len(body["result"]["sites"]) == 14
+            assert again.app.state.store.failure(scan_id) is None
 
     def test_a_removed_scan_is_gone(self, client, files):
         scan_id = analysed(client, files)

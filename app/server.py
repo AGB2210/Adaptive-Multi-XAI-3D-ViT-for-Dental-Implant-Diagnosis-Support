@@ -265,8 +265,15 @@ def create_app(settings: Settings) -> FastAPI:
         return json({"scan": meta, "job": start_analysis(meta["id"]).public()}, 202)
 
     def start_analysis(scan_id: str):
-        return jobs.submit("analyse", scan_id, lambda progress: analysis.analyse(
-            settings, registry, store, scan_id, progress))
+        def run(progress):
+            try:
+                done = analysis.analyse(settings, registry, store, scan_id, progress)
+            except Exception as exc:
+                store.note_failure(scan_id, f"{exc}")
+                raise
+            store.clear_failure(scan_id)
+            return done
+        return jobs.submit("analyse", scan_id, run)
 
     @app.post("/api/scans/{scan_id}/analyse")
     def reanalyse(scan_id: str):
@@ -296,6 +303,12 @@ def create_app(settings: Settings) -> FastAPI:
             # Why the scan looks the way it does, for a page opened after the
             # job's own progress bar is gone.
             body["failed"] = last.public()
+        elif not active and last is None and result is None:
+            # The server has been restarted since: the reason was kept with the scan.
+            kept = store.failure(scan_id)
+            if kept:
+                body["failed"] = {"kind": "analyse", "subject": scan_id, "status": "failed",
+                                  "message": "Failed", "progress": 1.0, "error": kept["error"]}
         if result is not None and "model" in result:
             body["result"] = analysis.scored(result, settings.rules)
         elif result is not None:

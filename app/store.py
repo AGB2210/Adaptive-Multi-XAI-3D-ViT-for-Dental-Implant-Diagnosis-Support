@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
 import shutil
 import time
@@ -60,16 +61,24 @@ def safe_name(value: str) -> str:
 # Windows will not replace a file while another thread has it open, nor open one
 # in the instant it is being replaced. Both pass in well under a millisecond, so
 # the request that reads `result.json` as a job rewrites it waits instead of
-# failing the job with "Access is denied". Other systems never raise here.
-ATTEMPTS, PAUSE_S = 25, 0.02
+# failing the job with "Access is denied".
+#
+# It waits for a length of TIME. This was 25 tries 20 ms apart, and on a machine
+# busy with something else -- a training run beside the app -- two readers held
+# the file at every one of the 25 and the job failed after half a second. Other
+# systems never raise for this reason, so there a PermissionError is a real one
+# and is raised at once.
+WAIT_S, PAUSE_S = 10.0, 0.005
+RETRIES = os.name == "nt"
 
 
 def _patiently(action):
-    for attempt in range(ATTEMPTS):
+    deadline = time.monotonic() + WAIT_S
+    while True:
         try:
             return action()
         except PermissionError:
-            if attempt == ATTEMPTS - 1:
+            if not RETRIES or time.monotonic() >= deadline:
                 raise
             time.sleep(PAUSE_S)
 
@@ -164,6 +173,29 @@ class ScanStore:
         try:
             return self.load_json(scan_id, "result.json")
         except FileNotFoundError:
+            return None
+
+    # Why the last analysis of a scan failed. The job that knew lives in memory
+    # and is gone when the server stops; the scan, with no result, is still here.
+    FAILURE = "failure.json"
+
+    def note_failure(self, scan_id: str, error: str) -> None:
+        try:
+            self.dir(scan_id)
+        except KeyError:
+            return                       # removed while it was being analysed
+        self.save_json(scan_id, self.FAILURE, {"error": error, "when": time.time()})
+
+    def clear_failure(self, scan_id: str) -> None:
+        try:
+            (self.dir(scan_id) / self.FAILURE).unlink(missing_ok=True)
+        except KeyError:
+            pass
+
+    def failure(self, scan_id: str) -> dict | None:
+        try:
+            return self.load_json(scan_id, self.FAILURE)
+        except (FileNotFoundError, ValueError):
             return None
 
     def save_array(self, scan_id: str, name: str, array: np.ndarray) -> None:

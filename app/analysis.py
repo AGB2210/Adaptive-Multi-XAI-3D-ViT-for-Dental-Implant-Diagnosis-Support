@@ -13,7 +13,7 @@ import numpy as np
 from app.registry import ModelRegistry
 from app.settings import Settings
 from app.store import ScanStore
-from src.inference.checkpoint import thresholds_at_temperature
+from src.inference.checkpoint import description_on_reported_scale
 from src.inference.explain import explain_patch
 from src.inference.predict import as_input, predict_sites, score_sites, site_patch
 from src.inference.scan import prepare_scan
@@ -41,10 +41,8 @@ def bundle_info(model_description: dict) -> dict:
     beside it. That one is moved here, so an old scan is judged like a new one
     without being analysed again.
     """
-    thresholds = model_description.get("decision_thresholds") or {}
-    if thresholds and "decision_thresholds_raw" not in model_description:
-        thresholds = thresholds_at_temperature(thresholds, model_description.get("temperature") or 1.0)
-    return {"thresholds": thresholds,
+    model_description = description_on_reported_scale(model_description)
+    return {"thresholds": model_description.get("decision_thresholds") or {},
             "mae": model_description.get("validation_mae_mm") or {}}
 
 

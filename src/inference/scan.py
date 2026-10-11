@@ -73,21 +73,53 @@ def patient_id_from_filename(name: str) -> str:
     return stem
 
 
-def _load(path: str | Path, dtype) -> tuple[np.ndarray, tuple[float, float, float]]:
-    img = nib.load(str(path))
-    shape = img.shape
-    if len(shape) == 4 and shape[3] == 1:
-        data = np.asarray(img.dataobj, dtype=dtype)[..., 0]
-    elif len(shape) == 3:
-        data = np.asarray(img.dataobj, dtype=dtype)
-    else:
-        raise ValueError(f"{Path(path).name}: expected a 3D volume, got shape {shape}")
+def _load(path: str | Path, dtype, what: str = "scan") -> tuple[np.ndarray, tuple[float, float, float]]:
+    """One NIfTI volume and its spacing. `what` is how the person knows the file."""
+    try:
+        img = nib.load(str(path))
+        shape = img.shape
+        if len(shape) == 4 and shape[3] == 1:
+            data = np.asarray(img.dataobj, dtype=dtype)[..., 0]
+        elif len(shape) == 3:
+            data = np.asarray(img.dataobj, dtype=dtype)
+        else:
+            raise ValueError(f"the {what} is not a 3D volume: its shape is {shape}")
+    except ValueError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - nibabel, gzip and zlib each raise their own
+        # The library's message is "File C:/.../scans/<id>/image.nii.gz is not a
+        # gzip file": a path inside the app's store, which is not the name of
+        # anything the person chose.
+        reason = str(exc).replace(str(path), "it").replace(Path(path).as_posix(), "it")
+        reason = reason.replace("File it is", "it is")
+        raise ValueError(
+            f"the {what} could not be read as a NIfTI volume ({type(exc).__name__}: {reason}). "
+            f"The upload may be incomplete, or the file is not what its name says.") from exc
     spacing = tuple(float(s) for s in img.header.get_zooms()[:3])
     if not all(np.isfinite(s) and s > 0 for s in spacing):
-        raise ValueError(f"{Path(path).name}: invalid voxel spacing {spacing}")
+        raise ValueError(f"the {what} has an invalid voxel spacing: {spacing}")
     # np.array, not asarray: prepare_volume writes in place, and asarray can hand
     # back a read-only proxy buffer when the on-disk dtype already matches.
     return np.array(data, dtype=dtype, copy=True), spacing
+
+
+# A CBCT has thousands of grey levels; ToothFairy3's label map has 77 classes.
+MOST_LABELS = 256
+
+
+def looks_like_a_label_map(image: np.ndarray) -> int | None:
+    """The number of distinct values if `image` is plainly a segmentation, else None.
+
+    A mask picked as the scan loads, normalises and is predicted on like any
+    volume, and fourteen confident verdicts come back about an image of class
+    indices. Read from every seventh voxel along each axis, which is ample to
+    tell 77 integers from a scan.
+    """
+    sample = np.asarray(image[::7, ::7, ::7])
+    values = np.unique(sample)
+    if values.size <= MOST_LABELS and float(values.min()) >= 0 and np.all(values == np.round(values)):
+        return int(values.size)
+    return None
 
 
 def resample(volume: np.ndarray, spacing, target: float, order: int) -> np.ndarray:
@@ -110,19 +142,36 @@ def prepare_scan(
     `sign` is used only when there is no mask; with a mask the anatomy decides,
     and a contradicting `sign` raises rather than picking one.
     """
-    image, spacing = _load(image_path, np.float32)
+    image, spacing = _load(image_path, np.float32, "scan")
     original_shape, original_spacing = tuple(image.shape), spacing
     warnings: list[str] = []
+    levels = looks_like_a_label_map(image)
+    if levels is not None:
+        raise ValueError(
+            f"the file chosen as the scan holds {levels} distinct whole-number value(s) and "
+            f"nothing below zero: that is a segmentation mask or a blank volume, not a CBCT "
+            f"image. Choose the image as the scan and the segmentation as the mask.")
 
     mask = None
     if mask_path is not None:
-        mask, mask_spacing = _load(mask_path, np.int16)
+        mask, mask_spacing = _load(mask_path, np.int16, "mask")
+        seen = np.unique(mask[::7, ::7, ::7])
+        if int(seen.min()) < 0 or seen.size > MOST_LABELS:
+            # The scan picked a second time, as its own mask. It used to get as
+            # far as counting class voxels and fail on a negative index.
+            raise ValueError(
+                f"the file chosen as the mask is not a segmentation: it holds "
+                f"{'values below zero' if int(seen.min()) < 0 else f'{seen.size} distinct values'}, "
+                f"and a label map is a few dozen whole numbers from zero up. Choose the "
+                f"segmentation as the mask, or leave the mask empty.")
         if mask.shape != image.shape:
             raise ValueError(
-                f"image {image.shape} and mask {mask.shape} disagree; site coordinates "
-                f"are measured on the mask and read from the image")
+                f"the scan is {' x '.join(map(str, image.shape))} voxels and the mask "
+                f"{' x '.join(map(str, mask.shape))}: they are not the same patient's files, or "
+                f"not on the same grid. Site positions are measured on the mask and read from "
+                f"the image, so the two must match.")
         if not np.allclose(mask_spacing, spacing, rtol=1e-3):
-            raise ValueError(f"image spacing {spacing} and mask spacing {mask_spacing} disagree")
+            raise ValueError(f"the scan's voxel spacing {spacing} and the mask's {mask_spacing} disagree")
 
     off = [abs(s - target_spacing) / target_spacing for s in spacing]
     if max(off) > spacing_tolerance:

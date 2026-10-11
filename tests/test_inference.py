@@ -105,8 +105,42 @@ class TestTheVolumeIsTheCachedVolume:
         image, _ = write_toy_scan(tmp_path)
         bad = tmp_path / "bad.nii.gz"
         nib.save(nib.Nifti1Image(np.zeros((10, 10, 10), np.int16), np.eye(4)), str(bad))
-        with pytest.raises(ValueError, match="disagree"):
+        with pytest.raises(ValueError, match="not the same patient's files"):
             prepare_scan(image, bad, CLIP, AIR, 0.3, 0.02)
+
+    def test_a_mask_picked_as_the_scan_is_refused(self, tmp_path):
+        """It loads and normalises like any volume, and fourteen confident verdicts
+        came back about an image of class indices. On a real scan too: the app
+        analysed ToothFairy3P_450's label map as its image and warned of nothing."""
+        image, mask = write_toy_scan(tmp_path)
+        with pytest.raises(ValueError, match="segmentation mask"):
+            prepare_scan(mask, mask, CLIP, AIR, 0.3, 0.02)
+        with pytest.raises(ValueError, match="segmentation mask"):
+            prepare_scan(mask, None, CLIP, AIR, 0.3, 0.02, sign=-1)
+        assert prepare_scan(image, mask, CLIP, AIR, 0.3, 0.02).volume.shape == toy_mask().shape
+
+    def test_a_scan_picked_as_its_own_mask_is_refused(self, tmp_path):
+        """It reached the orientation vote and died there: "'list' argument must
+        have no negative elements"."""
+        image, _ = write_toy_scan(tmp_path)
+        with pytest.raises(ValueError, match="chosen as the mask is not a segmentation"):
+            prepare_scan(image, image, CLIP, AIR, 0.3, 0.02)
+
+    def test_a_file_that_is_not_a_scan_is_said_to_be_that(self, tmp_path):
+        """Not "File C:/.../scans/<id>/image.nii.gz is not a gzip file": that path is
+        the app's own copy, and nobody chose a file by that name."""
+        image, mask = write_toy_scan(tmp_path)
+        cut = tmp_path / "store" / "image.nii.gz"
+        cut.parent.mkdir()
+        cut.write_bytes(image.read_bytes()[:2000])
+        junk = tmp_path / "store" / "mask.nii.gz"
+        junk.write_bytes(b"not a scan")
+        with pytest.raises(ValueError, match="the scan could not be read as a NIfTI volume") as cut_short:
+            prepare_scan(cut, mask, CLIP, AIR, 0.3, 0.02)
+        with pytest.raises(ValueError, match="the mask could not be read as a NIfTI volume") as not_one:
+            prepare_scan(image, junk, CLIP, AIR, 0.3, 0.02)
+        for caught in (cut_short, not_one):
+            assert "store" not in str(caught.value) and str(tmp_path) not in str(caught.value)
 
 
 def test_patient_id_drops_the_channel_suffix():

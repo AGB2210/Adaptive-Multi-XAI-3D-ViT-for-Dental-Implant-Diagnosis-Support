@@ -281,6 +281,22 @@ def thresholds_at_temperature(thresholds: dict, temperature: float) -> dict:
     return out
 
 
+def description_on_reported_scale(description: dict) -> dict:
+    """A stored `describe()` with its decision threshold on the scale it reports on.
+
+    Before v3.13.0 a description held the threshold as the file wrote it, on
+    the unscaled probability, under `decision_thresholds` and nothing else.
+    Those are still on disk, in every model kept and every scan analysed. One
+    without `decision_thresholds_raw` is such a description: its value is moved
+    and the original kept beside it, as `describe()` now writes them.
+    """
+    if not description.get("decision_thresholds") or "decision_thresholds_raw" in description:
+        return description
+    raw = dict(description["decision_thresholds"])
+    return {**description, "decision_thresholds_raw": raw,
+            "decision_thresholds": thresholds_at_temperature(raw, description.get("temperature") or 1.0)}
+
+
 def load_checkpoint_dict(path: str | Path, allow_unsafe: bool = False) -> dict:
     """torch.load, refusing to unpickle arbitrary objects unless told otherwise.
 

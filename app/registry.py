@@ -25,7 +25,11 @@ from pathlib import Path
 from app.settings import Settings
 from app.store import read_text, safe_name, write_json
 from src.data.splits import fold_assignment, load_folds
-from src.inference.checkpoint import load_bundle
+from src.inference.checkpoint import (
+    CheckpointError,
+    description_on_reported_scale,
+    load_bundle,
+)
 from src.xai.runner import fold_from_checkpoint
 
 KINDS = ("site", "localiser")
@@ -81,7 +85,11 @@ class ModelRegistry:
             return None                  # not a name a model could have
         if not path.is_file():
             return None
-        return json.loads(read_text(path))
+        meta = json.loads(read_text(path))
+        if meta.get("kind") == "site" and isinstance(meta.get("description"), dict):
+            # A model kept from before v3.13.0: see the function.
+            meta["description"] = description_on_reported_scale(meta["description"])
+        return meta
 
     def list(self) -> list[dict]:
         out = []
@@ -157,8 +165,13 @@ class ModelRegistry:
                 if fold is not None and not 0 <= int(fold) < len(folds):
                     raise ValueError(f"fold {fold} is out of range for {len(folds)} folds")
             write_json(self._meta_path(model_id), meta, indent=2)
-        except Exception:
+        except Exception as exc:
             shutil.rmtree(target, ignore_errors=True)
+            # A refusal names the stored copy, `model.pt`. The person picked a
+            # file with a name of its own, and that is the one to tell them.
+            stored = ROLE_NAMES["checkpoint"]
+            if isinstance(exc, (CheckpointError, ValueError)) and stored in str(exc) and stored != original:
+                raise type(exc)(str(exc).replace(stored, original)) from exc
             raise
         with self._lock:
             self._loaded[model_id] = loaded

@@ -230,8 +230,17 @@ async function refreshModels() {
 function modelFlags(d) {
   const flag = (ok, good, bad) => el("span", { class: ok ? "" : "warn" }, ok ? good : bad);
   const mae = d.validation_mae_mm || {};
+  // The threshold on the scale of the probability the page shows. Training
+  // tuned it on the uncalibrated one, so that value is given too when they differ.
+  const cut = (d.decision_thresholds || {}).needs_implant;
+  const tuned = (d.decision_thresholds_raw || {}).needs_implant;
+  const moved = cut !== undefined && tuned !== undefined && Math.abs(cut - tuned) >= 0.005;
   return [
     flag(d.calibrated, `calibrated, T = ${fmt(d.temperature, 3)}`, "uncalibrated, T = 1"),
+    " · ",
+    flag(cut !== undefined,
+      `decision threshold ${fmt(cut, 2)}${moved ? ` (tuned as ${fmt(tuned, 2)} before calibration)` : ""}`,
+      "no decision threshold: 0.50 is used"),
     " · ",
     flag(!!d.gate, "confidence gate fitted", "gate: app default"),
     " · ",
@@ -508,19 +517,40 @@ function statusOf(site) {
 }
 
 function renderChart() {
+  const chart = $("tooth-chart");
+  // Every tile is rebuilt when a tooth is selected. Someone working the chart
+  // from the keyboard was on one of them, and must still be on it afterwards:
+  // the focus used to fall back to the top of the page at every selection.
+  const focused = chart.contains(document.activeElement) ? document.activeElement.dataset.tooth : null;
   const tile = (t) => {
     const st = statusOf(siteOf(t));
     const hollow = st === "no_position" || st === "unmeasurable";
     return el("button", {
-      type: "button", class: "tooth", role: "option",
+      type: "button", class: "tooth", role: "option", "data-tooth": String(t),
       "aria-selected": S.tooth === t ? "true" : "false",
       title: `${t}: ${STATUS[st].label}`, onclick: () => selectTooth(t),
     }, String(t), el("span", {
       class: "bar", style: hollow ? `box-shadow: inset 0 0 0 1px var(--rule-2)` : `background: var(${STATUS[st].var})`,
     }));
   };
-  $("tooth-chart").replaceChildren(...LOWER_RIGHT.map(tile), el("span", { class: "gap" }), ...LOWER_LEFT.map(tile));
+  chart.replaceChildren(...LOWER_RIGHT.map(tile), el("span", { class: "gap" }), ...LOWER_LEFT.map(tile));
+  if (focused) {
+    const again = chart.querySelector(`[data-tooth="${focused}"]`);
+    if (again) again.focus();
+  }
 }
+
+// Left and right walk the arch, Home and End go to its ends. Enter or Space on
+// a tile selects it, as on any button.
+$("tooth-chart").addEventListener("keydown", (event) => {
+  const tiles = [...$("tooth-chart").querySelectorAll(".tooth")];
+  const at = tiles.indexOf(document.activeElement);
+  if (at < 0) return;
+  const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: tiles.length - 1 }[event.key];
+  if (to === undefined || to < 0 || to >= tiles.length) return;
+  event.preventDefault();
+  tiles[to].focus();
+});
 
 // ---------------------------------------------------------------- overview
 const OV_SCALE = 2;
