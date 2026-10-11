@@ -228,15 +228,21 @@ later be mistaken for results.
 
 ### What this run is for
 
-The August run trained all five folds and ran every analysis, and what came
-back was a report. The checkpoints and the result files stayed on the rented
-machine. **This run exists to bring files back**, in three groups:
+The August run trained all five folds and ran every analysis, and for six weeks
+what had come back was a report. **On 11 October most of it arrived** (`REPORT.md`
+C8q): the August fold-0 checkpoint, every result file of the 30-31 August
+measurement run as rows, and a new fold 0 trained at v3.11.0 on the rebuilt
+labels. The August machine itself is gone, and with it the August checkpoints
+for folds 1-4.
+
+So what a run is for has narrowed. **It exists to bring back the three things
+that are still not held as files:**
 
 | | What | Why it is wanted |
 |---|---|---|
-| 1 | The five site checkpoints, each with its companion files | The inference app loads them (`README.md`, "The app"). It has never been run on a real checkpoint |
-| 2 | A trained site localiser, with its evaluation | The app's path for a scan with no mask. The localiser has never been trained to completion on the cohort: one epoch of fold 0 was run, to time it (4f) |
-| 3 | Every result file, as rows | The paper's tables are transcribed from a report. Twice a transcribed figure has failed when recomputed |
+| 1 | Site checkpoints for folds 1-4 at the current code, with their companion files, and the pooled results over all five | Fold 0 is in hand twice and both load in the app. The other four August models no longer exist; their predictions do (`cv_predictions.csv`), so the pooled tables stand, but no fold other than 0 can be loaded, explained or re-scored on a new question |
+| 2 | The explainability rows at the current code, on fold 0 | The August rows have one Grad-CAM, no adaptive-layer ablations and no runtimes, and their faithfulness table is a single setting (mean baseline, absolute change). 4d and 4e write all of it, with the settings in the rows |
+| 3 | A trained site localiser, with its evaluation | The app's path for a scan with no mask. Never trained to completion: one epoch of fold 0 was run, to time it (4f) |
 
 Section 6 packs all three with one command, after checking that the app will
 accept every checkpoint. **Read section 6 before you start**, not when you
@@ -245,8 +251,9 @@ finish: it is what decides whether the run was worth its cost.
 **Every command in this section has been run end to end, in this order, at this
 version** -- on the fourteen scans a laptop holds, one epoch per fold, with each
 command's own exit code recorded: 31 commands for starting point B, all exit 0,
-27 minutes. Starting point A was rehearsed too, on a folder written by the
-v3.4.0 code itself: 33 commands, every exit code the expected one. Each archive
+27 minutes. Picking up a half-finished folder was rehearsed too, which is what
+starting point A below is: a folder written by the v3.4.0 code itself, 33
+commands, every exit code the expected one. Each archive
 was verified on the receiving side; one was loaded into the app, which analysed
 a real scan with its mask and without and explained a site at the configured
 settings. So the sequence is known to run and the files are known to fit; what
@@ -255,9 +262,10 @@ this page gives a duration it says where the figure came from.
 
 ### Which of two starting points you are at
 
-**A. You still have the August machine, or a copy of its `artifacts_sites/`.**
-Do not retrain and do not rebuild the cache. Update the code and keep the
-directory:
+**A. You are resuming the October machine.** It was paused after fold 0 with
+the labels (4a), the cache (4b) and `runs/cv_fold0/` on its disk, all written at
+v3.11.0. Do not rebuild either and do not retrain fold 0. Update the code and
+look at what is there:
 
 ```bash
 git fetch --tags && git checkout "$(git tag -l 'v*' --sort=-v:refname | head -1)" && cat VERSION
@@ -272,39 +280,45 @@ python scripts/pack_handback.py --check-only
 ```
 
 The last line lists what is there, whether the app accepts each checkpoint, and
-what is missing. Then run only what is missing: the `pool_cv.py` line of 4c, all
-of 4d, 4e, 4f, and section 6.
+what is missing. Then run what is missing: folds 1 to 4 and the `pool_cv.py`
+line of 4c, then 4d, 4e, 4f and section 6.
 
-Three facts make that sound, each checked rather than assumed:
+Three facts make that sound, each checked on the files that came back:
 
-- **The labels are the same.** The table was rebuilt from the masks with the
-  current code: 6,781 sites, 486 patients, 705 positives -- the figures the
-  August run pooled over.
-- **The cache is the same.** `build_site_cache.py` writes its settings beside
-  the volumes and refuses a directory built with different ones; those settings
-  have not changed since v3.4.0, and the transform is the one function the
-  cache build and the app now share.
-- **The checkpoints load.** A checkpoint from before v3.5.0 carries no
-  `model_config`, so the app takes `num_heads` from `configs/app.yaml` and
-  checks every other field against the weight shapes. `--check-only` tells you
-  which case each file is in.
+- **The labels are the rebuilt ones.** The fold-0 checkpoint's own scaler is the
+  mean and spread of the 4,087 training rows of the rebuilt table (6,781 sites,
+  705 positives), to the last digit a float32 holds. The August checkpoints
+  were all trained on the table before it, 6,787 sites, six of them with an
+  impossible height recorded as 0.0 mm (`REPORT.md` C8p.1).
+- **The partition is the August one.** `cv_folds.json` from the October machine
+  holds the same five folds as August's, patient for patient.
+- **The checkpoint loads and the app runs on it**, with its architecture read
+  from the file, its temperature and its fitted gate.
 
-`cv_pooled_metrics.json` and any `calibration.json` on that machine are from
-older code and must be regenerated -- `--check-only` flags both. Neither needs
-a retrain: `pool_cv.py` needs the five checkpoints, `run_adaptive.py` one.
+A stopped machine restarts into a new container (see 4b): reinstall the
+requirements and re-export `TOOTHFAIRY3_ROOT` before anything else.
 
-**B. That machine is gone.** Start at 4a and run everything in order. The new
-checkpoints will not reproduce August's to the last digit -- GPU training is
-not bit-reproducible -- so every number in the paper is then replaced by this
-run's, which is the reason section 6 asks for all of it and not a subset.
+**B. A new machine.** Start at 4a and run everything in order. The checkpoints
+will not reproduce October's fold 0 to the last digit -- GPU training is not
+bit-reproducible -- so every number is then this run's, which is the reason
+section 6 asks for all of it and not a subset. As reported from the October
+machine (RTX 4090, 30 cores): 4a 4 minutes, 4b 22 minutes; one fold ran to the
+60-epoch ceiling in 84 minutes, which its `history.csv` confirms.
+
+**Do not mix the two runs' site models in one pooled result.** August's five
+and October's fold 0 were trained on different label tables. A pooled figure is
+five folds of one run.
 
 ### If the budget runs short, in this order
 
-1. **Fold 0's site model, complete.** `cv_fold0/best.pt`, then
-   `run_adaptive.py` on it (its `calibration.json`). With these the app works
-   on any scan that has a segmentation.
-2. **The rows.** The other four folds, `pool_cv.py`, 4d and 4e.
-3. **Calibration for folds 1-4**, minutes each (4d).
+1. **Folds 1 to 4, then `pool_cv.py`.** The only step that cannot be done
+   anywhere else, about 84 minutes a fold. With them the paper's
+   cross-validation is one run on one label table, and every fold can be loaded.
+2. **Calibration for folds 1-4**, seconds each (4d, `--calibration-only`).
+3. **The explainability rows on fold 0** (4d, then 4e). These need fold 0's
+   checkpoint and nothing else, so they can also be run where that checkpoint
+   already is. Slowly: the August XAI suite took the rented card about three
+   hours, and a 4 GB laptop GPU has not been timed on it.
 4. **The fold-0 localiser and its evaluation** (4f, with `0` in place of the
    loop), then localisers for folds 1-4. With a fold-0 localiser the app is
    whole: one site model and one localiser that have both never seen fold 0's
@@ -319,40 +333,27 @@ rows cannot be made anywhere else.
 A partial run is worth sending. Section 6's command states what is missing and
 what each absence costs, so nobody has to work it out from a file list.
 
-### What was already settled, and one question that was not
+### What was already settled, and what the rows said when they came
 
 All five folds were trained and pooled in August, the XAI suite was run, and a
-CNN baseline was measured on fold 0. That run cost about ₹455.
-
-**A faithfulness re-run was done with a mean baseline, and WHICH FLAGS produced
-it is unresolved.** It was reported as `--baseline mean --score deviation`, but
-`score="deviation"` integrates `-|prediction - reference|`, which is non-positive
-by construction -- measured at most -0.0037 over six seeds -- while every value
-in the reported column is positive. So that column is not deviation-mode output
-from this code. The likely explanation is `--baseline mean` with the default
-`--score response`, which would mean the baseline alone produced the separation
-and the monotonicity half of the diagnosis is still untested. If you ran it, say
-which flags you used; if you are re-running, run both and label them.
-
-So read this section as two different things depending on who you are. **If you
-are reproducing the run**, everything below still applies exactly as written.
-**If you are adding to it, nothing here needs a GPU**, and the three CPU-only
-items this section used to list as outstanding were all run on 30-31 August
-under v3.4.0 (`REPORT.md` §C8m):
+CNN baseline was measured on fold 0. That run cost about ₹455. Its rows arrived
+on 11 October, and `scripts/summarise_results.py` was run on them as they came.
+Every table in the August report reproduces from its rows, with three
+exceptions and one addition (`REPORT.md` C8q has the tables):
 
 | | |
 |---|---|
-| **Localisation, re-run** | Done. The anatomy masks had been cut **7.2 mm** from the box the model was actually shown -- `patch_masks` built its own patch centre and missed the quarter-shift `patch_centre` applies -- so every localisation figure from before v3.4.0 stays withdrawn. Corrected enrichment: Grad-CAM 1.92, attention rollout 1.60, Integrated Gradients 1.45, GradientSHAP 0.69; pointing rate 0.000 for every method; no best localiser named |
-| **Geometric baseline** (§4e) | Done, on fold 0's test sites. Height MAE 6.60 mm against its own floor of 7.05; width 6.68 mm against a floor of 3.63, worse than predicting the median; it declines on 81.4% of sites |
-| **Ceiling control** | Done, from a script that is not in this repository. Integrated Gradients measures 1.45 against a ceiling of 1.46; the ceilings for the two token-resolution methods came back below chance and bound nothing |
+| **Feasibility, pooled** | **New.** `pool_cv.py --from-predictions` scores the 6,781 August predictions with the current code and no checkpoint: agreement 0.674 [0.661, 0.686] over all sites, 0.723 [0.684, 0.760] over the 705 that need an implant. Until now this was a range of five per-fold figures |
+| **Pointing rate** | **Corrected.** Reported as "0.000 for every method". The run's own first table had attention rollout at 0.0106 (2 of 189) and GradientSHAP at 0.0053 (1 of 189); the second table took the median of a hit-or-miss column and that is the one that was quoted. Chance is 0.0045, and no method is distinguishable from it -- the finding stands, "never" does not. Fixed in v3.12.0 |
+| **Randomisation at `cls_token`** | **Mismatched.** The report prints each method's mean beside an interval that is around its median; for attention rollout the mean, -0.258, lies outside that interval [-0.366, -0.274]. Quote the median, -0.333. The ordering is unaffected |
+| **The mean-baseline faithfulness run** | **Resolved.** It was `--baseline mean --absolute-change`, a flag on the collaborator's branch (commit `f4dbae9`) that scores `|f(perturbed) - f(full input)|`: this repository's `--score deviation` with the sign reversed. So deletion AUC is better HIGHER and insertion AUC better LOWER. Compared on the same 200 cases, GradientSHAP is separated from every other method on both; Integrated Gradients is second on insertion; the two token-resolution methods are last |
 
-**What is missing is the data, not a run.** The result files of that run were
-never transferred off the rented machine, so those figures are held as a report
-and not as rows -- which is group 3 above.
-
-Randomisation and faithfulness never open a mask, so those results were
-unaffected by the mask fault.
-
+Localisation, the geometric baseline and the ceiling control are as reported
+(Grad-CAM 1.92, attention rollout 1.60, Integrated Gradients 1.45, GradientSHAP
+0.69; height MAE 6.60 mm against a floor of 7.05). Compared on the same cases,
+Grad-CAM leads attention rollout by 0.23 [0.01, 0.40], which does not survive
+allowing for the six comparisons made: still no best localiser. The ceiling
+control's script is not in this repository yet.
 
 ### 4a. Measure every site — about 30 min, CPU only
 
@@ -410,6 +411,10 @@ python scripts/build_site_cache.py --config configs/sites.yaml
 Resumable: re-running skips whatever already exists. Use `--force` only when you
 actually intend to rebuild from scratch.
 
+It is not a rented-box step any more. On 11 October a laptop built it from the
+raw scans -- 508 volumes in 14 minutes, 24.9 GB -- which is what let both fold-0
+checkpoints be scored on fold 0's test patients without a rental.
+
 **Ten of the 532 scans are refused for ambiguous anatomical orientation**,
 leaving 522. That is the builder working: a wrong orientation inverts every
 measurement while still producing clinically plausible numbers, so it declines
@@ -455,7 +460,15 @@ for k in 0 1 2 3 4; do python scripts/train.py --config configs/sites.yaml --fol
 ```
 
 Each fold writes `artifacts_sites/runs/cv_fold$k/`. Splits are **by patient**,
-never by site — two sites from one jaw must never straddle a split.
+never by site — two sites from one jaw must never straddle a split. Resuming
+after fold 0: `for k in 1 2 3 4`.
+
+**The 64 MB `/dev/shm` of 4b does not need a flag any more.** Until v3.12.0
+this command had none, the config asks for four workers, and on such a box the
+run died in its first epoch -- in August and again in October, with the remedy
+written three paragraphs above. `train.py` now measures the mount against what
+its workers would queue, says so in one line and loads in the training process
+when it will not fit. `--num-workers 0` still works and means the same.
 
 Then pool them, so every case is predicted once by a model that never saw it:
 
@@ -656,9 +669,9 @@ several times faster, and training stops early after 15 epochs without
 improvement. After that single epoch the validation median position error was
 6.3 mm (p90 12.6 mm, orientation 74.5% correct): it learns, and one epoch is
 nowhere near a usable localiser. The script logs one line per epoch with its
-seconds; multiply the first few by 80 for your ceiling. `--num-workers` is
-not a flag here -- if the box's `/dev/shm` is small (see 4b), set
-`localiser.num_workers: 0` in `configs/localiser.yaml` first.
+seconds; multiply the first few by 80 for your ceiling. `--num-workers` is a
+flag here too since v3.12.0, and the script makes the same `/dev/shm` check as
+`train.py` (4c), so a small mount costs a warning and not the run.
 
 ```bash
 for k in 1 2 3 4; do python scripts/train_localiser.py --config configs/localiser.yaml --fold $k; done
@@ -874,9 +887,11 @@ artifacts_sites/localiser_runs/cv_fold*/eval_test.json   4f   and end_to_end_tes
 
 **`patient_id` must hold a patient.** It should read `ToothFairy3F_011`, never
 `ToothFairy3F_011#45` -- the site id belongs in `case_id`. Files written before
-v3.3.0 have the case id in both, which turned a patient-clustered bootstrap
-into a row bootstrap and cost a published claim (`REPORT.md` C8j). The pack
-command reports such a file as a `PROBLEM`.
+v3.3.0 have the case id there and no `case_id` column, which turned a
+patient-clustered bootstrap into a row bootstrap and cost a published claim
+(`REPORT.md` C8j). The pack command reports such a file as a `PROBLEM`. The
+summary reads that old format by taking the patient from the part before `#`,
+and says it did; the August faithfulness and agreement rows are in it.
 
 **Leave `cache/` and `localiser_cache/` behind.** Gigabytes, and rebuilt from
 the dataset by 4b and 4f.
@@ -911,6 +926,24 @@ back is listed with the step that writes it. **Quote from that file, not from a
 terminal log or a message**: twice a figure copied by hand failed when it was
 recomputed from its rows (`REPORT.md` C8j, C8m). It runs equally on the machine
 that did the run, with no arguments, and is worth reading there before packing.
+
+Under each per-method table it prints the methods **compared on the same
+cases**. Read that one for an ordering: two intervals that overlap do not show
+a tie, because most of their width is variation between cases that every method
+shares. `separated_all` is the column to quote, and with few patients a thin
+margin is not a separation -- the summary says when.
+
+A run whose checkpoints are gone can still be re-scored, as long as its
+`cv_predictions.csv` came back:
+
+```bash
+python scripts/pool_cv.py --config configs/sites.yaml --folds 5 --from-predictions
+```
+
+That is the second half of `pool_cv.py` on the rows the first half wrote. It
+checks every row against `cv_folds.json`, opens no checkpoint, and writes the
+pooled json with whatever the current code computes -- which is how the August
+run got its feasibility block six weeks after it finished.
 
 The app itself is one click: `start.bat` on Windows, `python -m app --open`
 anywhere. `README.md`, "The app", has the rest.

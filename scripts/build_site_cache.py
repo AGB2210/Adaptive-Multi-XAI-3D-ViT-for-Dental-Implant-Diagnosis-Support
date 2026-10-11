@@ -32,9 +32,10 @@ cohort, and arrived at 52 GB. Both were about double. One example is not a
 sample -- see `src/xai/runner.select_cases` for the same lesson learned in the
 XAI path.
 
-It is still a rented-box step: 26 GB will not fit beside the 28 GB dataset on
-the laptop the earlier 128^3 cache was built for. It is also still why nothing
-is stored per site -- 28 patches per scan would triple the space for no
+It was written as a rented-box step, on the belief that 26 GB would not fit
+beside the dataset on a laptop. Disk was the only obstacle: on 11 October a
+laptop with the room built 508 volumes in 14 minutes, 24.9 GB. It is still why
+nothing is stored per site -- 28 patches per scan would triple the space for no
 additional information.
 """
 

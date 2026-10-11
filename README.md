@@ -32,25 +32,36 @@ threshold is a re-score of a CSV, not a reprocess of 28 GB.
 |---|---|
 | Label builder, arch fitting, site measurement | **Done** — validated against real anatomy |
 | Site labels built | **Done** — 6,781 mandibular sites, 486 patients |
-| Native-resolution cache builder, patch dataset, training wiring | **Done** — the full cache is built: 522 volumes, 26.4 GB, ~19 min on the rented box |
+| Native-resolution cache builder, patch dataset, training wiring | **Done** — the full cache is built: 522 volumes, 26.4 GB, ~19 min on the rented box, and 14 minutes on a laptop with the disk for it |
 | Pipeline run end to end on real scans | **Done** — all five XAI stages |
 | Test suite | **Green** on Python 3.12, ruff clean — the one version CI gates. Older is refused; newer is not tested |
-| XAI stack on the site task | **Done.** Randomisation and faithfulness stand. **Localisation was re-run after the mask fix** (v3.4.0; the earlier figures, scored on masks cut 7.2 mm from the box the model was shown, stay withdrawn): enrichment against the canal is Grad-CAM 1.92, attention rollout 1.60, Integrated Gradients 1.45 and GradientSHAP 0.69, where 1.0 is chance. The pointing rate is 0.000 for every method and Grad-CAM's interval overlaps rollout's, so no best localiser is named |
-| Training on the site task | **All five folds done and pooled** on a rented RTX 4090. Pooled AUROC 0.9535, patient-clustered 95% CI [0.9424, 0.9636], over 6,781 sites from 486 patients, each scored once by the model that never saw it |
-| Inference app | **Built and tested** — FastAPI server and browser page, started by `start.bat`. With a mask it is the measured pipeline; the image-only path waits on a trained localiser (see "Known limitation"). **It has not yet been run on a real checkpoint**: none has left the machine that trained it |
+| XAI stack on the site task | **Done, and now held as rows** (received 11 October; `REPORT.md` §C8q). **Localisation**, re-run after the mask fix (v3.4.0): enrichment against the canal is Grad-CAM 1.92, attention rollout 1.60, Integrated Gradients 1.45 and GradientSHAP 0.69, where 1.0 is chance. Compared on the same 189 cases Grad-CAM leads rollout by 0.23 [0.01, 0.40], which does not survive allowing for the six comparisons made, so no best localiser is named. **The pointing rate is not 0.000**, as every document said until v3.12.0: attention rollout hit the canal in 2 of 189 cases and GradientSHAP in 1; a peak placed at random hits 0.45% of the time, and no method is distinguishable from that. **Randomisation**: attention rollout is the only method whose map goes negative against its trained self (median -0.33); Integrated Gradients keeps 0.73. **Deletion and insertion**, mean baseline, scored by absolute change: GradientSHAP is separated from every other method on both, and the two token-resolution methods are last on insertion. The three criteria name three different methods |
+| Training on the site task | **All five folds done and pooled** on a rented RTX 4090 in August. Pooled AUROC 0.9535, patient-clustered 95% CI [0.9424, 0.9636], over 6,781 sites from 486 patients, each scored once by the model that never saw it; height MAE 3.45 mm [3.33, 3.57] against a floor of 6.90, width 2.57 mm [2.49, 2.64] against 3.58. Those five were trained on the label table before the rebuild: six of its 6,787 rows carried an impossible height as 0.0 mm (2 to 6 of them in any one round's ~4,070 training rows). **A second fold 0 was trained in October at v3.11.0 on the rebuilt table.** On fold 0's 97 test patients it lowers height MAE by 0.25 mm [0.08, 0.43] and changes nothing else that was measured: feasibility agreement is 0.656 for both |
+| Inference app | **Built, tested, and run on both real fold-0 checkpoints** — FastAPI server and browser page, started by `start.bat`. Each loads with its own companion files, analyses held-out patients and explains a site (59 s at the configured settings on a 4 GB laptop GPU); the August model's numbers in the app match the rows its pooling wrote in August to 0.002 mm. With a mask it is the measured pipeline; the image-only path waits on a trained localiser (see "Known limitation") |
 | Hand-back from a GPU run | **Rehearsed end to end, from both starting points, with every exit code recorded.** RUNBOOK 4 and 6 on 14 scans: 31 commands, all exit 0, the archive packed by `pack_handback.py`, verified, its tables recomputed by `summarise_results.py`, and its fold-0 files loaded into the app, which analysed a real scan with and without its mask and explained a site at the configured settings (61 s, 1.9 GB of a 4 GB GPU). Then the same from a folder written by the v3.4.0 code: its five checkpoints load, and predict within 0.004 mm of ones trained by the current code. Those are one-epoch models; the rehearsals prove the files fit, and say nothing about a result |
 | Site localiser | **Written and timed, not trained.** One epoch of fold 0 on the whole cohort: 645 s on a 4 GB laptop GPU, validation median position error 6.3 mm after it. No trained localiser exists yet, so the app's image-only path has no measured error |
 | Baselines | A CNN was measured on fold 0 and is ahead there; architecture selection is outside this project's scope, so it is recorded and not pursued. The geometric estimator was run on fold 0's test sites: height MAE 6.60 mm against its own floor of 7.05, width 6.68 mm against a floor of 3.63 — worse than predicting the median — and it declines to answer on 81.4% of sites |
-| Result files | The five-fold and v3.4.0 figures in this table are quoted from the report of the 30–31 August run (`REPORT.md` §C8i, §C8m). That run's result files were never transferred off the rented machine; only fold 0's rows are held, on the `fold0-results` branch |
+| Result files | **Held as rows since 11 October**: the pooled predictions and every table of the 30–31 August run, checked by checksum and recomputed by `summarise_results.py`. Every figure in this table comes from those rows. Not held: the August checkpoints for folds 1–4, which no longer exist; the adaptive layer's ablations and the method runtimes, which that run did not write; and the ceiling control's script |
 | Guide sign-off on clinical thresholds | **Pending** |
 
 **The headline result is a negative one, and it is stated here rather than
-buried.** Feasibility agreement is 0.66–0.71 across all five folds, biased
-toward calling sites feasible that are not — the unsafe direction beside a
-nerve. Mean absolute error is 3.4 mm against a rule whose entire safety margin
-is 2 mm, so this is arithmetic rather than an unlucky split. **What is
-defensible is a screening aid that flags sites for human review, not a decision
-tool.**
+buried.** Pooled over all 6,781 sites, the model's feasibility verdict agrees
+with the measured one 67.4% of the time, 95% CI [66.1, 68.6] (0.656 to 0.702
+per fold). Over the 705 sites that need an implant -- the only ones the
+question is asked of -- it is 72.3% [68.4, 76.0]. Mean absolute error on height
+is 3.45 mm against a rule whose entire safety margin is 2 mm, so this is
+arithmetic rather than an unlucky split. **What is defensible is a screening
+aid that flags sites for human review, not a decision tool.**
+
+Which way it fails depends on which sites are counted, and until the rows came
+back only the first half of this was known. Over all sites the errors lean
+toward calling a site feasible that is not: 21.6% of sites against 11.1% the
+other way, a difference of 10.5 points [8.7, 12.2]. That lean comes from the
+occupied sites, where no implant is being planned. **Among the sites that need
+one it is not there**: 12.3% are called feasible and measure infeasible, 15.3%
+the reverse, and the difference, -3.0 points [-7.7, +1.5], is not separated
+from zero. One site in eight called feasible when it is not is still the
+figure that rules out unsupervised use.
 
 Both pipelines now produce a `CaseSet` (`src/xai/runner.py`), so the five XAI
 scripts no longer care which task they are on: a case is a whole scan or a
