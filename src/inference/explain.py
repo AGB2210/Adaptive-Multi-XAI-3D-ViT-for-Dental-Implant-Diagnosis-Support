@@ -16,6 +16,12 @@ than hidden in it:
   * On a millimetre head the fusion integrates `score="deviation"`, which is the
     reading `deletion_insertion` documents as founded for a length; the
     research default `"response"` assumes a probability.
+
+`adaptive_mode` in the app's `xai:` settings says which map is the adaptive
+layer's answer: `fuse` (the blend, as before v4.0.0) or `select` (the single
+method the weighting metric ranks first). Both are computed either way and both
+are reported; the mode decides only which one the page opens on and names as
+the output.
 """
 
 from __future__ import annotations
@@ -32,6 +38,7 @@ from src.xai.base import make_baseline
 from src.xai.calibration import uncertainty
 
 CHEAP = "attention_rollout"
+ADAPTIVE_MODES = ("fuse", "select")
 
 # What a progress line calls each method.
 LABELS = {"attention_rollout": "Attention rollout", "gradcam": "Grad-CAM",
@@ -74,6 +81,9 @@ def explain_patch(
     names, n_bin = bundle.names, bundle.n_binary
     if not 0 <= target < len(names):
         raise ValueError(f"target {target} outside the model's {len(names)} outputs")
+    mode = settings.get("adaptive_mode", "fuse")
+    if mode not in ADAPTIVE_MODES:
+        raise ValueError(f"adaptive_mode {mode!r} is not one of {ADAPTIVE_MODES}")
 
     gate, gate_source = gate_for(bundle, settings.get("default_gate_threshold", -0.25))
     unc = site_uncertainty(bundle, logits)
@@ -95,6 +105,7 @@ def explain_patch(
         t0 = time.perf_counter()
         method = build_method(gate.cheap_method, bundle.model, bundle.device)
         result["maps"][gate.cheap_method] = method.attribute(volume, target).cpu()
+        result["primary_map"] = gate.cheap_method
         result["timings_s"][gate.cheap_method] = time.perf_counter() - t0
         if gate.cheap_method == CHEAP:
             result["notes"].append("attention rollout is class-agnostic: it is the same "
@@ -146,7 +157,13 @@ def explain_patch(
         "beats_best_individual": fused["beats_best_individual"],
         "beats_uniform": fused["beats_uniform"],
         "score": score,
+        "mode": mode,
+        "selected_method": fused["selected_method"],
+        "selected_eval": fused["selected_eval"],
+        "selection_is_best_individual": fused["selection_is_best_individual"],
+        "selection_beats_fused": fused["selection_beats_fused"],
     }
+    result["primary_map"] = "fused" if mode == "fuse" else fused["selected_method"]
     result["notes"].append("GradientSHAP baselines are blurred copies of this patch: the app "
                            "has no training patches to draw from, as the research runs did")
     if not is_prob:

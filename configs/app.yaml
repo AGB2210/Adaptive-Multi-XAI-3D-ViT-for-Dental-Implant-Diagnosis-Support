@@ -63,6 +63,11 @@ app:
     shap_samples: 200
     shap_batch: 4
     fusion_steps: 50
+    # Which map is the adaptive layer's answer on an escalated site: `fuse`, the
+    # agreement-weighted blend, or `select`, the one method insertion AUC ranks
+    # first on that site. Both are computed and shown either way; this decides
+    # which the page opens on. `run_adaptive.py` claim 4 measures which is better.
+    adaptive_mode: fuse
     # Margin uncertainty -min|p - 0.5| at or above which the full ensemble
     # runs. USED ONLY when the checkpoint has no calibration.json with a fitted
     # gate, and every result routed by it says so. -0.25 escalates any site

@@ -3,12 +3,14 @@
     python scripts/run_adaptive.py --config configs/sites.yaml \
         --checkpoint artifacts_sites/runs/cv_fold0/best.pt
 
-Tests the three claims the project rests on, and reports them whichever way they
+Tests the claims the project rests on, and reports them whichever way they
 come out:
 
   1. Does fusion beat every individual method on the HELD-OUT metric?
   2. Does agreement-weighted fusion beat a uniform-average ensemble?
   3. The Pareto curve: measured compute cost vs faithfulness.
+  4. Does selecting the top-ranked method beat fusing them? Same scores, same
+     cases, same held-out metric, so the comparison costs no extra compute.
 
 Weighting uses insertion AUC; evaluation uses deletion AUC. They are never the
 same metric -- src.xai.adaptive.fuse() raises if asked to make them so.
@@ -306,6 +308,11 @@ def main() -> None:
             "uniform_eval": result["uniform_eval"],
             "beats_best_individual": result["beats_best_individual"],
             "beats_uniform": result["beats_uniform"],
+            "selected_method": result["selected_method"],
+            "selected_eval": result["selected_eval"],
+            "selection_is_best_individual": result["selection_is_best_individual"],
+            "selection_beats_fused": result["selection_beats_fused"],
+            "selection_beats_uniform": result["selection_beats_uniform"],
             **{f"eval_{k}": v for k, v in result["per_method_eval"].items()},
             **{f"weight_{k}": v for k, v in result["weights"].items()},
         })
@@ -318,6 +325,7 @@ def main() -> None:
             "uncertainty": float(test_uncertainty[row]),
             "cheap_eval": result["per_method_eval"][gate.cheap_method],
             "fused_eval": result["fused_eval"],
+            "selected_eval": result["selected_eval"],
         })
 
         if (i + 1) % 5 == 0:
@@ -335,9 +343,11 @@ def main() -> None:
         cheap_col = f"eval_{gate.cheap_method}"
         if cheap_col not in ablations.columns:
             raise SystemExit(f"{existing} has no {cheap_col}; rerun without --from-csv")
-        per_case = ablations[["uncertainty", cheap_col, "fused_eval"]].rename(
-            columns={cheap_col: "cheap_eval"}
-        ).to_dict("records")
+        # A file from before v4.0.0 has no selection columns; its sweep is then
+        # the fusion curve alone, and claim 4 says why it is missing.
+        keep = ["uncertainty", cheap_col, "fused_eval"] + (
+            ["selected_eval"] if "selected_eval" in ablations.columns else [])
+        per_case = ablations[keep].rename(columns={cheap_col: "cheap_eval"}).to_dict("records")
     else:
         ablations = pd.DataFrame(rows)
         ablations.to_csv(art / "results_ablations.csv", index=False)
@@ -380,6 +390,19 @@ def main() -> None:
         print("   -> claim 1 NOT supported. Report as a negative result; do not tune until it passes.")
     if win2 < 0.5:
         print("   -> claim 2 NOT supported: per-input weighting is not earning its complexity.")
+
+    # ---- claim 4: select the top-ranked method instead of fusing ---------
+    if "selected_eval" in ablations.columns:
+        win4 = float(ablations["selection_beats_fused"].mean())
+        agree = float(ablations["selection_is_best_individual"].mean())
+        print(f"\nclaim 4 — selection beats fusion               : {win4:.0%} of cases")
+        print(f"   {'SELECTED (top by ' + WEIGHT_METRIC + ')':<30}{ablations['selected_eval'].mean():.4f}")
+        print(f"   selection picked the held-out best method in {agree:.0%} of cases")
+        print("   selected method, count: " + ", ".join(
+            f"{k} {v}" for k, v in ablations["selected_method"].value_counts().items()))
+    else:
+        print("\nclaim 4 skipped: this results_ablations.csv predates selection (v4.0.0); "
+              "rerun without --from-csv to measure it.")
 
     # ---- Pareto sweep ----------------------------------------------------
     runtime_path = art / "xai_runtime.csv"

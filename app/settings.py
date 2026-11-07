@@ -68,6 +68,12 @@ def load_settings(config_path: str | Path | None = None, **overrides) -> Setting
     if missing:
         raise SystemExit(f"sites.{sorted(missing)} not set: clinical thresholds are never defaulted")
 
+    xai = _ns_dict(getattr(app, "xai", None))
+    mode = xai.get("adaptive_mode", "fuse")
+    if mode not in ("fuse", "select"):
+        # Refused at start-up, not at the first Explain a minute into a demo.
+        raise SystemExit(f"app.xai.adaptive_mode is {mode!r}; it must be 'fuse' or 'select'")
+
     data_dir = Path(overrides.get("data_dir") or app.data_dir)
     if not data_dir.is_absolute():
         data_dir = REPO_ROOT / data_dir
@@ -87,5 +93,5 @@ def load_settings(config_path: str | Path | None = None, **overrides) -> Setting
         air_threshold=float(getattr(cfg.preprocess, "air_threshold", -500.0)),
         rules=rules,
         site_jaws=tuple(getattr(cfg.task, "site_jaws", ("lower",))),
-        xai=_ns_dict(getattr(app, "xai", None)),
+        xai=xai,
     )

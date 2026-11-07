@@ -590,6 +590,15 @@ it is slower.
 **Run them in that order.** `run_adaptive.py` reads `xai_runtime.csv`, which
 `run_xai.py` writes; without it the Pareto table is skipped.
 
+**Since v4.0.0 `run_adaptive.py` reports a fourth claim**: whether selecting
+the single method ranked first by insertion AUC beats the fusion, judged on
+deletion AUC like everything else. It costs nothing extra -- the scores are the
+fusion's own -- and it writes `selected_method`, `selected_eval` and
+`selection_beats_fused` into `results_ablations.csv`, and a
+`mean_faithfulness_select` column into `results_pareto.csv`. A file from an
+earlier version has none of them; `--from-csv` on it says claim 4 is missing
+rather than failing.
+
 **Every one of these overwrites its own output**, and `run_faithfulness.py`
 writes three files in one run: `results_faithfulness.csv`,
 `results_agreement.csv` and `results_randomization.csv`. A second faithfulness

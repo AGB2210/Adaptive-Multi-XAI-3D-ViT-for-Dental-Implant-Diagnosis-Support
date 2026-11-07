@@ -10,6 +10,7 @@ own input, and failures arrive as messages rather than as a broken page.
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -454,6 +455,31 @@ class TestExplanations:
         assert meta["fusion"]["score"] == "deviation", "a millimetre head is read as deviation"
         m = client.get(f"/api/scans/{scan_id}/explain/{meta['key']}/fused")
         assert m.headers["x-shape"] == "16,16,16" and len(m.content) == 16 ** 3
+        # The default mode answers with the blend, and still reports the selection.
+        assert meta["fusion"]["mode"] == "fuse" and meta["primary_map"] == "fused"
+        assert meta["fusion"]["selected_method"] in meta["methods"]
+
+    def test_in_select_mode_the_top_ranked_method_is_the_answer(self, client, files):
+        client.app_state.settings.xai["adaptive_mode"] = "select"
+        scan_id = analysed(client, files)
+        res = client.post(f"/api/scans/{scan_id}/sites/36/explain",
+                          json={"target": "available_height_mm", "force": True})
+        client.app_state.jobs.join()
+        meta = client.get(f"/api/jobs/{res.json()['job']['id']}").json()["result"]
+        f = meta["fusion"]
+        assert f["mode"] == "select"
+        assert meta["primary_map"] == f["selected_method"] != "fused"
+        assert f["selected_method"] == max(f["weights"], key=f["weights"].get)
+        assert f["selected_eval"] == f["per_method_eval"][f["selected_method"]]
+        # The blend is still made and kept, so the two can be compared.
+        assert "fused" in meta["methods"]
+
+    def test_an_unknown_adaptive_mode_stops_the_app_at_start(self, tmp_path):
+        cfg = tmp_path / "app_bad.yaml"
+        cfg.write_text(f"extends: {(Path('configs') / 'app.yaml').resolve().as_posix()}\n"
+                       "app:\n  xai:\n    adaptive_mode: best\n", encoding="utf-8")
+        with pytest.raises(SystemExit, match="adaptive_mode"):
+            load_settings(cfg, data_dir=str(tmp_path / "data"), device="cpu")
 
     def test_a_second_request_is_served_from_cache(self, client, files):
         scan_id = analysed(client, files)

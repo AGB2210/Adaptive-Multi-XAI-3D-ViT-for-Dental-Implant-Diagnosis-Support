@@ -909,7 +909,7 @@ async function showSaved(tooth, token) {
   $("explain-target").value = meta.target;
   $("explain-force").checked = Boolean(meta.routing && meta.routing.forced);
   renderExplanation();
-  await showOverlay(meta.methods.includes("fused") ? "fused" : meta.methods[0]);
+  await showOverlay(primaryMap(meta));
 }
 
 $("explain-run").addEventListener("click", async () => {
@@ -942,7 +942,7 @@ $("explain-run").addEventListener("click", async () => {
     if (!here()) return;
     S.explanation = meta; S.maps = {};
     renderExplanation();
-    await showOverlay(meta.methods.includes("fused") ? "fused" : meta.methods[0]);
+    await showOverlay(primaryMap(meta));
   } catch (err) {
     showProgress("explain-progress", {
       status: "failed", progress: 1, error: here() ? err.message : `${whose()}: ${err.message}` });
@@ -962,6 +962,10 @@ const METHOD_LABEL = {
 };
 const methodName = (m) => METHOD_LABEL[m] || m.replaceAll("_", " ");
 const metricName = (m) => m.replace("_auc", " AUC").replaceAll("_", " ");
+// The map the adaptive layer gives as its answer. An explanation saved before
+// v4.0.0 has no primary_map; it was always the fusion when there was one.
+const primaryMap = (meta) => (meta.primary_map && meta.methods.includes(meta.primary_map)
+  ? meta.primary_map : meta.methods.includes("fused") ? "fused" : meta.methods[0]);
 
 function renderExplanation() {
   const e = S.explanation;
@@ -976,9 +980,12 @@ function renderExplanation() {
     : r.uncertainty === null ? "the model has no binary output to be confident about"
       : r.decision === "ensemble" ? `uncertainty ${fmt(r.uncertainty, 3)} is at or above the gate (${fmt(r.threshold, 3)})`
         : `uncertainty ${fmt(r.uncertainty, 3)} is below the gate (${fmt(r.threshold, 3)})`;
+  const selecting = e.fusion && e.fusion.mode === "select";
   $("explain-routing").replaceChildren(
     "Explaining ", el("b", {}, OUTPUT_LABEL[e.target] || e.target), ". ",
-    el("b", {}, r.decision === "ensemble" ? "Four methods with agreement-weighted fusion" : "Attention rollout only"),
+    el("b", {}, r.decision !== "ensemble" ? "Attention rollout only"
+      : selecting ? `Four methods; the best-ranked one, ${methodName(e.fusion.selected_method)}, is the answer`
+        : "Four methods with agreement-weighted fusion"),
     `: ${why}. Gate ${r.source.replace(" -- ", ", ")}.`,
     e.saved ? ` Saved earlier${e.saved > 1 ? `, the latest of ${e.saved} for this tooth` : ""}.` : "");
 
@@ -1002,6 +1009,12 @@ function renderExplanation() {
     add("Beats best single method", e.fusion.beats_best_individual ? "yes" : "no");
     add("Beats uniform average", e.fusion.beats_uniform ? "yes" : "no");
     add("Weighted by", metricName(e.fusion.weight_metric));
+    if (e.fusion.selected_method) {
+      add(`Top-ranked method (by ${metricName(e.fusion.weight_metric)})`, methodName(e.fusion.selected_method));
+      add(`Its ${metricName(e.fusion.eval_metric)}`, fmt(e.fusion.selected_eval, 4));
+      add("Selection beats fusion", e.fusion.selection_beats_fused ? "yes" : "no");
+      add(`Also best by ${metricName(e.fusion.eval_metric)}`, e.fusion.selection_is_best_individual ? "yes" : "no");
+    }
   }
   if (e.ig_completeness) {
     const ce = e.ig_completeness.relative_error;

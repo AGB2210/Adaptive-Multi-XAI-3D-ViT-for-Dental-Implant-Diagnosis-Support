@@ -194,6 +194,9 @@ def pareto_curve(rows: list[dict], path, title: str = "") -> None:
     for cost, score, fraction in zip(costs, scores, fractions):
         ax.annotate(f"{fraction:.0%}", (cost, score), textcoords="offset points",
                     xytext=(6, 5), fontsize=8)
+    if all("mean_faithfulness_select" in r for r in rows):
+        ax.plot(costs, [r["mean_faithfulness_select"] for r in rows], "--o", color="#8172B2",
+                label="same gate, selection in place of fusion")
 
     ax.scatter([costs[0]], [scores[0]], marker="s", s=90, color="#C44E52", zorder=5,
                label="always cheap (rollout only)")

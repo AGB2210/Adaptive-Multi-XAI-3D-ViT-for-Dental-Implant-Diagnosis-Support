@@ -20,6 +20,7 @@ from src.xai.adaptive import (
     fuse,
     fuse_maps,
     pareto_sweep,
+    select_best,
     softmax_weights,
     uniform_weights,
 )
@@ -234,6 +235,51 @@ def test_fuse_reports_both_comparisons(model):
 
 
 # --------------------------------------------------------------------------
+# selection
+# --------------------------------------------------------------------------
+def test_selection_takes_the_highest_insertion_and_the_lowest_deletion():
+    assert select_best({"a": 0.2, "b": 0.9, "c": 0.5}, "insertion_auc") == "b"
+    assert select_best({"a": 0.2, "b": 0.9, "c": 0.5}, "deletion_auc") == "a"
+
+
+def test_selection_is_the_zero_temperature_limit_of_the_weights():
+    scores = {"a": 0.31, "b": 0.47, "c": 0.12, "d": 0.40}
+    w = softmax_weights(scores, "insertion_auc", temperature=1e-3)
+    assert max(w, key=w.get) == select_best(scores, "insertion_auc")
+
+
+def test_selection_never_picks_a_nan_and_falls_back_to_the_first():
+    assert select_best({"a": float("nan"), "b": 0.1}, "insertion_auc") == "b"
+    assert select_best({"a": float("nan"), "b": float("nan")}, "insertion_auc") == "a"
+
+
+def test_a_tie_goes_to_the_earlier_method():
+    assert select_best({"a": 0.5, "b": 0.5}, "insertion_auc") == "a"
+
+
+def test_selection_refuses_no_methods():
+    with pytest.raises(ValueError, match="no methods"):
+        select_best({}, "insertion_auc")
+
+
+def test_fuse_reports_the_selection_judged_on_the_held_out_metric(model):
+    torch.manual_seed(0)
+    volume = torch.randn(1, 1, IMG, IMG, IMG)
+    maps = {n: m.attribute(volume, 0) for n, m in
+            build_ensemble(model, torch.device("cpu"), names=("gradcam", "attention_rollout")).items()}
+
+    result = fuse(model, volume, maps, 0, steps=6)
+    # Chosen on the weighting metric, so it is the method with the largest weight...
+    assert result["selected_method"] == max(result["weights"], key=result["weights"].get)
+    # ...and scored on the held-out one, which is that method's own evaluation.
+    assert result["selected_eval"] == result["per_method_eval"][result["selected_method"]]
+    best = min(result["per_method_eval"].values())
+    assert result["selection_is_best_individual"] == (result["selected_eval"] == best)
+    assert result["selection_beats_fused"] == (result["selected_eval"] < result["fused_eval"])
+    assert isinstance(result["selection_beats_uniform"], bool)
+
+
+# --------------------------------------------------------------------------
 # confidence gate
 # --------------------------------------------------------------------------
 def test_gate_escalates_the_requested_fraction():
@@ -274,6 +320,18 @@ def test_pareto_sweep_spans_both_fixed_policies():
     # Always-cheap costs exactly the rollout; always-full costs the whole ensemble.
     assert costs[0] == pytest.approx(0.1)
     assert costs[-1] == pytest.approx(sum(runtimes.values()))
+
+
+def test_pareto_sweep_adds_the_selection_curve_only_when_every_case_has_it():
+    per_case = [{"uncertainty": float(u), "cheap_eval": 0.6, "fused_eval": 0.4, "selected_eval": 0.3}
+                for u in (0.1, 0.5, 0.9)]
+    runtimes = {"attention_rollout": 0.1, "gradcam": 0.2}
+    rows = pareto_sweep(per_case, runtimes, fractions=(0.0, 1.0))
+    assert rows[0]["mean_faithfulness_select"] == pytest.approx(0.6)   # nothing escalated
+    assert rows[1]["mean_faithfulness_select"] == pytest.approx(0.3)   # everything escalated
+
+    del per_case[0]["selected_eval"]
+    assert "mean_faithfulness_select" not in pareto_sweep(per_case, runtimes, fractions=(1.0,))[0]
 
 
 def test_pareto_sweep_handles_no_cases():
