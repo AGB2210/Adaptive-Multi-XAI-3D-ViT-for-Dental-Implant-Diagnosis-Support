@@ -1,0 +1,12 @@
+# Browser tests (tests/test_browser.py), on top of requirements-app.txt.
+#
+# Not installed by CI and not needed to run the app. Put it in a venv of its
+# own that sees the installed packages, so nothing is added to the system
+# Python:
+#
+#   python -m venv --system-site-packages .venv-e2e
+#   .venv-e2e\Scripts\python -m pip install -r requirements-e2e.txt
+#
+# The tests drive the Edge or Chrome already installed; `playwright install`
+# is needed only on a machine with neither.
+playwright==1.64.1

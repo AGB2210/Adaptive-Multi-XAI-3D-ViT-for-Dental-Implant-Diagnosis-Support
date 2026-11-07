@@ -176,8 +176,12 @@ from the same function the run scripts print with. No checkpoint or GPU needed.
 4. **Explain** — the adaptive layer on one site: the confidence gate routes it
    to attention rollout alone or to all four methods with agreement-weighted
    fusion, and the fusion weights, IG completeness error and SHAP standard
-   error are shown with the maps. An explanation is kept: opening that tooth
-   again shows the latest one, marked "Saved earlier", without running anything.
+   error are shown with the maps. The same per-input scores also name the
+   single top-ranked method, and whether it beat the fusion on the held-out
+   metric is shown beside it; `app.xai.adaptive_mode` in `configs/app.yaml`
+   (`fuse` or `select`) decides which of the two the page opens on. An
+   explanation is kept: opening that tooth again shows the latest one, marked
+   "Saved earlier", without running anything.
 
 A scan whose analysis failed, or was cut short because the server stopped, keeps
 its uploaded files: the page says why it has no result -- the reason is kept
@@ -559,3 +563,22 @@ fault that lived in a seam, produced a plausible number, and failed no unit
 test. The millimetres gate asserts on a trained checkpoint that the binary head
 reads 0.5 at logit zero and each millimetre head returns its training mean --
 which is what a sigmoided millimetre head cannot do.
+
+### Browser tests, outside the gate
+
+`tests/test_browser.py` drives the real page in Edge or Chrome through
+Playwright: adding a model in the dialog, uploading a scan, the tooth chart,
+the viewer, a threshold change, an explanation in both adaptive modes, and the
+refusals a person meets when they pick the wrong file. Each test also fails on
+a script error in the page or a request the server refused unexpectedly. They
+need a browser, so CI does not run them and `pytest` skips the module where
+Playwright is not installed. Run them from a venv of their own, which sees the
+installed packages and adds Playwright alone:
+
+```bash
+python -m venv --system-site-packages .venv-e2e
+.venv-e2e/Scripts/python -m pip install -r requirements-e2e.txt
+.venv-e2e/Scripts/python -m pytest tests/test_browser.py
+```
+
+The installed Edge or Chrome is used, so `playwright install` is not needed.
