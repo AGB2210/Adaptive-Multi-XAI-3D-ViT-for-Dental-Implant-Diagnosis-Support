@@ -599,6 +599,23 @@ fusion's own -- and it writes `selected_method`, `selected_eval` and
 earlier version has none of them; `--from-csv` on it says claim 4 is missing
 rather than failing.
 
+**For the millimetre head, run the adaptive layer a second time at the mean
+baseline with `--score deviation`.** The default above (blur baseline, raw
+response) prints that its direction is not founded for a millimetre head: a
+lower deletion curve of a predicted height does not mean a more faithful map,
+and the blur cannot separate the methods (`--score deviation` below, and the
+report's Section 8.7.3). The founded run is
+
+```bash
+python scripts/run_adaptive.py --config configs/sites.yaml --checkpoint artifacts_sites/runs/cv_fold0/best.pt --baseline mean --score deviation
+```
+
+It has no `--tag`, so it writes the same three files as the default run. Give
+it its own `artifacts_dir` -- a config that extends `configs/sites.yaml`, with
+`sites_toothfairy3.csv`, `cv_folds.json` and `xai_runtime.csv` copied in -- and
+a copy of the checkpoint, because it also writes `calibration.json` beside the
+checkpoint. Pass `--fold 0` when the copy's path does not say `cv_fold0`.
+
 **Every one of these overwrites its own output**, and `run_faithfulness.py`
 writes three files in one run: `results_faithfulness.csv`,
 `results_agreement.csv` and `results_randomization.csv`. A second faithfulness
