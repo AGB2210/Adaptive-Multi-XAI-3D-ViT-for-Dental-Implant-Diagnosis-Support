@@ -136,6 +136,22 @@ def test_randomization_check_produces_a_row_per_stage(model, volume):
         assert -1.0 <= row["ssim_vs_intact"] <= 1.0
 
 
+def test_randomization_is_one_draw_fixed_by_its_seed(model, volume):
+    """The cascade re-initialises from a seed: the same seed gives the same rows,
+    another seed other weights. Its endpoint is one draw of random weights, which
+    is why run_faithfulness takes --randomization-seed."""
+    def run(seed):
+        method = build_method("gradcam", model, torch.device("cpu"))
+        intact = method.attribute(volume, 0)
+        rows = model_randomization_check(
+            model, lambda m: build_method("gradcam", m, torch.device("cpu")),
+            volume, 0, intact, seed=seed)
+        return [r.get("ssim_vs_intact") for r in rows]
+
+    assert run(3) == run(3)
+    assert run(3) != run(4)
+
+
 def test_randomization_does_not_mutate_the_original_model(model, volume):
     before = {k: v.clone() for k, v in model.state_dict().items()}
     method = build_method("gradcam", model, torch.device("cpu"))

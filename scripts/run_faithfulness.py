@@ -144,6 +144,12 @@ def main() -> None:
     ap.add_argument("--only-randomization", dest="only_randomization", action="store_true",
                     help="skip the deletion/insertion sweep and redo only the sanity check, "
                          "reusing the existing results_faithfulness.csv")
+    ap.add_argument("--randomization-seed", dest="rand_seed", type=int, default=None,
+                    help="seed for the weights the randomisation cascade draws; default "
+                         "the config's seed. The cascade is one draw of random weights, "
+                         "and on the site model every endpoint measured changed sign between draws, "
+                         "so run several seeds (each under its own --tag) before quoting "
+                         "it. Written into the rows as randomization_seed")
     ap.add_argument("--baseline", default="blur", choices=["blur", "mean", "zero"],
                     help="what a deleted voxel is replaced with. The default blur is "
                          "sigma=4 voxels = 1.2 mm at 0.3 mm, which removes TEXTURE and "
@@ -307,10 +313,14 @@ def main() -> None:
     faithfulness = pd.DataFrame(rows)
     if args.only_randomization:
         existing = out_faithfulness
-        if not existing.is_file():
-            raise SystemExit(f"--only-randomization needs {existing} from a full run")
-        faithfulness = pd.read_csv(existing)
-        log.info("reusing %d deletion/insertion rows from %s", len(faithfulness), existing)
+        # The deletion rows are read only to print their summary again. A folder
+        # with no deletion run -- a second checkpoint, or a seed sweep under its
+        # own --tag -- still gets its randomisation rows; the summary is skipped.
+        if existing.is_file():
+            faithfulness = pd.read_csv(existing)
+            log.info("reusing %d deletion/insertion rows from %s", len(faithfulness), existing)
+        else:
+            log.info("no %s here: the deletion/insertion summary is skipped", existing)
     else:
         faithfulness.to_csv(out_faithfulness, index=False)
         pd.DataFrame(agreement_rows).to_csv(out_agreement, index=False)
@@ -322,26 +332,30 @@ def main() -> None:
     print(direction_note(header_target, n_bin, args.score, label))
     print("=" * 86)
     cols = ["deletion_auc", "insertion_auc", "bone_mass_fraction", "bone_enrichment"]
-    # pandas `.mean()` skips NaN, and `bone_mass_fraction` / `bone_enrichment`
-    # return NaN when the proxy mask is empty -- so without a count column two
-    # methods can be averaged over different subsets of cases and printed side
-    # by side as if they were comparable. The randomisation block below already
-    # counts its undefined rows and says so; this table did not.
-    summary = faithfulness.groupby("method")[cols].agg(["mean", "std", "count"])
-    print(summary.round(4).to_string())
-    n_cases = faithfulness.groupby("method").size()
-    short = {c: summary[(c, "count")][summary[(c, "count")] < n_cases]
-             for c in cols}
-    for c, rows in short.items():
-        if len(rows):
-            print(f"   NOTE: {c} is undefined on some cases -- averaged over "
-                  f"{rows.to_dict()} of {n_cases.iloc[0]}. Not comparable across "
-                  f"methods with different counts.")
-    print("\nbone_* columns are a coarse intensity-threshold proxy, not clinical ground truth:")
-    print("they cannot tell WHICH anatomy the saliency landed on.")
+    if faithfulness.empty:
+        print("(no deletion/insertion rows in this run)")
+    else:
+        # pandas `.mean()` skips NaN, and `bone_mass_fraction` / `bone_enrichment`
+        # return NaN when the proxy mask is empty -- so without a count column two
+        # methods can be averaged over different subsets of cases and printed side
+        # by side as if they were comparable. The randomisation block below already
+        # counts its undefined rows and says so; this table did not.
+        summary = faithfulness.groupby("method")[cols].agg(["mean", "std", "count"])
+        print(summary.round(4).to_string())
+        n_cases = faithfulness.groupby("method").size()
+        short = {c: summary[(c, "count")][summary[(c, "count")] < n_cases]
+                 for c in cols}
+        for c, rows in short.items():
+            if len(rows):
+                print(f"   NOTE: {c} is undefined on some cases -- averaged over "
+                      f"{rows.to_dict()} of {n_cases.iloc[0]}. Not comparable across "
+                      f"methods with different counts.")
+        print("\nbone_* columns are a coarse intensity-threshold proxy, not clinical ground truth:")
+        print("they cannot tell WHICH anatomy the saliency landed on.")
 
     # ---- model randomisation sanity check --------------------------------
     rand_cases = xai_setting(cfg, "randomization_cases", args.rand_cases, 3)
+    rand_seed = cfg.seed if args.rand_seed is None else args.rand_seed
     log.info("model-randomisation sanity check on %d cases...", rand_cases)
     randomization = {}
     rand_rows = []
@@ -362,13 +376,14 @@ def main() -> None:
             stages = model_randomization_check(
                 model,
                 lambda m, _n=name: rebuild(m, _n),
-                volume, target, intact, seed=cfg.seed,
+                volume, target, intact, seed=rand_seed,
             )
             randomization.setdefault(name, stages)
             for stage in stages:
                 rand_rows.append({"case_id": pid,
                                   "patient_id": cases.patient_of(pid),
-                                  "method": name, **stage})
+                                  "method": name, "randomization_seed": rand_seed,
+                                  **stage})
             log.info("  randomisation %d/%d %s (%.0fs)", case_no, rand_cases, name,
                      time.perf_counter() - t0)
 

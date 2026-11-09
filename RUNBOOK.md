@@ -559,6 +559,20 @@ in the new form.
 python scripts/run_faithfulness.py --config configs/sites.yaml --checkpoint artifacts_sites/runs/cv_fold0/best.pt --only-randomization
 ```
 
+The cascade is one draw of random weights, and its endpoint depends on the
+draw: over ten seeds every endpoint measured for attention rollout, Grad-CAM and
+`gradcam_input` changed sign, on both fold-0 models, and two machines given the
+same seed draw different weights for the convolutional stem. Before quoting an
+endpoint, repeat the cascade over several seeds, each under its own tag, and
+report the spread and the per-case average across them.
+`--randomization-seed` sets the draw (the default is the config's seed) and is
+written into the rows. Integrated Gradients and GradientSHAP take about 20 s a
+map, so restrict a sweep to the fast methods with `--methods`:
+
+```bash
+for seed in 1 2 3 4 5 6 7 8 9; do python scripts/run_faithfulness.py --config configs/sites.yaml --checkpoint artifacts_sites/runs/cv_fold0/best.pt --methods attention_rollout gradcam gradcam_input --only-randomization --randomization-seed $seed --tag seed$seed; done
+```
+
 Every XAI figure in this project is measured on the ViT, and none is claimed to
 generalise to another backbone.
 
@@ -630,7 +644,8 @@ python scripts/run_faithfulness.py --config configs/sites.yaml --checkpoint arti
 That writes `results_faithfulness_mean_deviation.csv` and
 `results_agreement_mean_deviation.csv` and touches nothing the first run wrote.
 Do not rename the untagged files afterwards: `--only-randomization` reads
-`results_faithfulness.csv` by that name. The other four scripts have no `--tag`;
+`results_faithfulness.csv` by that name to print the deletion and insertion
+summary beside the cascade, and skips that summary if the file is not there. The other four scripts have no `--tag`;
 if you run one of them twice, rename its output first. Section 6 packs anything
 named `results_<kind>*.csv`.
 
