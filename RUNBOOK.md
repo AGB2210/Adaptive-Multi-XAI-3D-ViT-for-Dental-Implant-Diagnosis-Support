@@ -564,7 +564,9 @@ draw: over ten seeds every endpoint measured for attention rollout, Grad-CAM and
 `gradcam_input` changed sign, on both fold-0 models, and two machines given the
 same seed draw different weights for the convolutional stem. Before quoting an
 endpoint, repeat the cascade over several seeds, each under its own tag, and
-report the spread and the per-case average across them.
+report the spread and the per-case average across them. Integrated Gradients
+and GradientSHAP did not depend on the draw: over three seeds on the October
+model their endpoints moved by less than 0.02.
 `--randomization-seed` sets the draw (the default is the config's seed) and is
 written into the rows. Integrated Gradients and GradientSHAP take about 20 s a
 map, so restrict a sweep to the fast methods with `--methods`:

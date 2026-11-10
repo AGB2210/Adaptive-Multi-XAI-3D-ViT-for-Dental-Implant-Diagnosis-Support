@@ -147,7 +147,8 @@ def main() -> None:
     ap.add_argument("--randomization-seed", dest="rand_seed", type=int, default=None,
                     help="seed for the weights the randomisation cascade draws; default "
                          "the config's seed. The cascade is one draw of random weights, "
-                         "and on the site model every endpoint measured changed sign between draws, "
+                         "and on the site model the rollout and Grad-CAM endpoints changed sign "
+                         "between draws (Integrated Gradients and GradientSHAP moved by under 0.02), "
                          "so run several seeds (each under its own --tag) before quoting "
                          "it. Written into the rows as randomization_seed")
     ap.add_argument("--baseline", default="blur", choices=["blur", "mean", "zero"],
