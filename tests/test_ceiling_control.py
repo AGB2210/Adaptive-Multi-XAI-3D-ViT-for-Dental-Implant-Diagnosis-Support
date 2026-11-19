@@ -117,3 +117,104 @@ def test_radius_is_the_only_knob_and_it_moves_both_numbers_together():
         f"TUBE_RADIUS {TUBE_RADIUS} is outside the range that matches the canal "
         f"on both fraction and aspect ratio"
     )
+
+
+# ---------------------------------------------------------------------------
+# The run itself: settings come from the config and the constants, nowhere else.
+# ---------------------------------------------------------------------------
+
+import importlib.util  # noqa: E402
+from pathlib import Path  # noqa: E402
+
+import pytest  # noqa: E402
+
+from src.utils.config import load_config  # noqa: E402
+from src.xai import ENSEMBLE_METHODS  # noqa: E402
+from src.xai.runner import ensemble_options  # noqa: E402
+
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "run_ceiling_control.py"
+CONFIG = Path(__file__).resolve().parents[1] / "configs" / "sites.yaml"
+
+
+def _script():
+    spec = importlib.util.spec_from_file_location("run_ceiling_control", SCRIPT)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_the_config_asks_for_256_ig_steps_and_200_shap_samples():
+    opts = ensemble_options(load_config(str(CONFIG)))
+    assert opts["integrated_gradients"]["steps"] == 256
+    assert opts["gradient_shap"]["n_samples"] == 200
+
+
+def test_the_script_passes_exactly_ensemble_options_to_build_ensemble(monkeypatch):
+    mod = _script()
+    cfg = load_config(str(CONFIG))
+    seen = {}
+
+    def fake_build_ensemble(model, device, **kwargs):
+        seen.update(kwargs)
+        return {}
+
+    monkeypatch.setattr(mod, "build_ensemble", fake_build_ensemble)
+    x = np.arange(mod.N_TRAIN, dtype=np.float32).reshape(-1, 1, 1, 1, 1) * np.ones((1, 1, 2, 2, 2),
+                                                                               np.float32)
+    mod.build_methods(None, "cpu", cfg, x)
+
+    assert seen.pop("names") == ENSEMBLE_METHODS
+    baselines, mean_volume = seen.pop("baselines"), seen.pop("mean_volume")
+    assert seen == ensemble_options(cfg)
+    expected = np.random.default_rng(cfg.seed).choice(mod.N_TRAIN, size=16, replace=False)
+    assert baselines.shape == (16, 1, 2, 2, 2)
+    assert np.array_equal(baselines[:, 0, 0, 0, 0].numpy(), expected.astype(np.float32))
+    assert mean_volume.shape == (1, 1, 2, 2, 2)
+
+
+def test_the_scoring_seeds_give_32_tubes_and_the_training_seeds_43():
+    mod = _script()
+    _, y = make_tube_dataset(mod.N_TRAIN, seed=0, shape=(8,) * 3)
+    _, ys = make_tube_dataset(mod.N_SCORE, seed=90_000, shape=(8,) * 3)
+    assert int(y[:, 0].sum()) == 43
+    assert int(ys[:, 0].sum()) == 32
+
+
+@pytest.mark.parametrize("flag", [
+    ["--n-train", "8"], ["--n-score", "8"], ["--epochs", "60"], ["--lr", "0.001"],
+    ["--ig-steps", "64"], ["--shap-samples", "32"], ["--min-auroc", "0.5"],
+    ["--methods", "gradcam"],
+])
+def test_every_deleted_option_is_refused(flag):
+    mod = _script()
+    with pytest.raises(SystemExit):
+        mod.parse_args(["--config", str(CONFIG), *flag])
+
+
+def test_the_only_option_is_config():
+    assert _script().parse_args([]).config == "configs/sites.yaml"
+
+
+def test_the_csv_row_carries_every_setting():
+    mod = _script()
+    meta = dict.fromkeys(
+        ["ig_steps", "shap_samples", "ig_reference", "shap_baselines", "target",
+         "target_index", "topk", "n_train", "n_score", "n_scored", "epochs", "lr",
+         "seed", "heldout_auroc", "height_mae_ratio", "code_version", "git_commit"], 0)
+    scores = {"pointing_hit": 1, "mass_inside": 0.1, "enrichment": 2.0, "mask_fraction": 0.004}
+
+    class IG:
+        last_completeness_error = 0.01
+
+    ig = mod.case_row(scores, 3, "integrated_gradients", IG(), meta)
+    other = mod.case_row(scores, 3, "gradcam", object(), meta)
+    for row in (ig, other):
+        assert set(meta) | set(scores) | {"case", "method"} <= set(row)
+    assert ig["completeness_error"] == 0.01
+    assert "completeness_error" not in other
+
+
+def test_the_script_does_not_build_its_own_methods_or_baselines():
+    text = SCRIPT.read_text(encoding="utf-8")
+    for banned in ("build_method(", "make_baseline", "baseline=", "METHODS = ", "measured = "):
+        assert banned not in text, banned
