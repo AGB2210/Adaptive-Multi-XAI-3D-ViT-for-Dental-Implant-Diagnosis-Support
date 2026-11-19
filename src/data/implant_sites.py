@@ -497,9 +497,52 @@ def tooth_centroids(mask: np.ndarray, stats: dict | None = None) -> dict:
     return {t: stats[t]["centroid"] for t in TEETH + THIRD_MOLARS if t in stats}
 
 
+def jaw_split_z(sub: np.ndarray, disc: np.ndarray) -> float | None:
+    """The height between the two jaws above one point: midway from the lower
+    jaw's top to the upper jaw's bottom, in an ORIENTED mask (z up).
+
+    None when either jaw is absent from the column -- a mandible-only scan, or
+    an upper jaw outside the field of view -- and then nothing can be assigned
+    to a jaw by height.
+    """
+    lower = np.flatnonzero((np.isin(sub, (LOWER_JAW,)) & disc[:, :, None]).any(axis=(0, 1)))
+    upper = np.flatnonzero((np.isin(sub, (UPPER_JAW,)) & disc[:, :, None]).any(axis=(0, 1)))
+    if not lower.size or not upper.size or upper.min() <= lower.max():
+        return None
+    return (float(lower.max()) + float(upper.min())) / 2.0
+
+
+def own_jaw_voxels(sub: np.ndarray, disc: np.ndarray, label: int, jaw: str | None,
+                   split_z: float | None) -> int:
+    """Voxels of `label` inside `disc` that belong to the site's own jaw.
+
+    Each connected piece of the restoration is assigned whole, by its centroid
+    height against `split_z`: a crown is one object, and a voxel count across
+    the split would let the lower edge of an upper bridge occupy a lower site.
+    With no jaw or no split, every voxel counts, as before.
+    """
+    hit = sub == label
+    inside = hit & disc[:, :, None]
+    if jaw not in ("lower", "upper") or split_z is None or not inside.any():
+        return int(inside.sum())
+    from scipy import ndimage
+
+    pieces, n = ndimage.label(hit)
+    kept = 0
+    for k in range(1, n + 1):
+        piece = pieces == k
+        count = int((piece & disc[:, :, None]).sum())
+        if not count:
+            continue
+        below = float(np.nonzero(piece)[2].mean()) < split_z
+        if below == (jaw == "lower"):
+            kept += count
+    return kept
+
+
 def site_is_occupied(mask, centre, spacing, centroids=None, tooth: int = 0,
                      restoration_radius_mm: float = 2.0,
-                     min_restoration_voxels: int = 200) -> dict:
+                     min_restoration_voxels: int = 200, jaw: str | None = None) -> dict:
     """Is there already a tooth or a restoration at this position?
 
     A site holding a tooth, crown, bridge pontic or existing implant does not
@@ -530,6 +573,17 @@ def site_is_occupied(mask, centre, spacing, centroids=None, tooth: int = 0,
     Restorations keep the volume test, since a bridge pontic has no meaningful
     centroid of its own -- the mask spans several sites at once -- but it does
     physically fill the gap it is restoring.
+
+    AND A RESTORATION OCCUPIES ONLY ITS OWN JAW. The volume test looks down the
+    whole column, so until v4.0.1 a crown, bridge or implant in the OTHER jaw,
+    directly above or below the site, occupied it -- the cross-jaw fault above,
+    surviving in the restoration branch. Measured on the ToothFairy3 table, 15
+    of the 283 lower training sites "occupied by a restoration" were occupied by
+    an upper one, while their own lower tooth was absent: edentulous sites
+    labelled as needing nothing. Pass `jaw` and each restoration piece is
+    assigned to a jaw by its height against the midpoint between the two jaw
+    bones (`jaw_split_z`); without it, or where a jaw is missing from the
+    column, every voxel counts as before.
     """
     empty = {"occupied": False, "by": "", "tooth_id": 0, "occupancy_mm": float("nan")}
     spacing = check_spacing(spacing)
@@ -553,9 +607,17 @@ def site_is_occupied(mask, centre, spacing, centroids=None, tooth: int = 0,
     sub, c = crop_around(mask, centre, restoration_radius_mm, spacing)
     if sub.size:
         disc = cylinder(sub.shape[:2], c, restoration_radius_mm, spacing)
-        inside = sub[disc]
+        split = None
+        if jaw in ("lower", "upper"):
+            # The jaws are read in a 3 mm column, the one `measure_site` uses:
+            # 2 mm can miss the opposing bone over a resorbed ridge. Only z is
+            # taken from it, and z is shared by both crops.
+            wide, cw = crop_around(mask, centre, max(3.0, restoration_radius_mm), spacing)
+            if wide.size:
+                split = jaw_split_z(wide, cylinder(wide.shape[:2], cw,
+                                                   max(3.0, restoration_radius_mm), spacing))
         for label, name in ((IMPLANT, "implant"), (BRIDGE, "bridge"), (CROWN, "crown")):
-            n = int((inside == label).sum())
+            n = own_jaw_voxels(sub, disc, label, jaw, split)
             if n >= min_restoration_voxels:
                 return {"occupied": True, "by": name, "tooth_id": 0,
                         # mm^3, not mm: voxel count x voxel volume. The

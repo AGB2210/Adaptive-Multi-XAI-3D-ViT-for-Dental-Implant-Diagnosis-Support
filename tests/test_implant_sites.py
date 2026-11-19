@@ -306,6 +306,57 @@ class TestOccupancy:
         assert not out["occupied"]
 
 
+class TestRestorationsBelongToOneJaw:
+    """v4.0.1: a crown in the OTHER jaw, directly above or below a site, used to
+    occupy it -- 15 of the 283 lower training sites marked occupied by a
+    restoration were occupied by an upper one, over an empty lower ridge."""
+
+    @staticmethod
+    def two_jaws():
+        # Oriented, z up: lower jaw z 10-29, upper jaw z 60-77, midpoint 44.5.
+        m = blank()
+        m[10:31, 10:31, 10:30] = LOWER_JAW
+        m[10:31, 10:31, 60:78] = UPPER_JAW
+        return m
+
+    def test_an_upper_crown_above_an_empty_lower_site_does_not_occupy_it(self):
+        m = self.two_jaws()
+        m[16:25, 16:25, 48:60] = CROWN          # hangs from the upper jaw
+        out = site_is_occupied(m, (20, 20, 0), SPACING, {}, tooth=36, jaw="lower")
+        assert not out["occupied"], "an upper crown occupied a lower site"
+        # Without `jaw` the old behaviour stands, which is what made the fault.
+        assert site_is_occupied(m, (20, 20, 0), SPACING, {}, tooth=36)["occupied"]
+
+    def test_it_does_occupy_the_upper_site_it_sits_on(self):
+        m = self.two_jaws()
+        m[16:25, 16:25, 48:60] = CROWN
+        out = site_is_occupied(m, (20, 20, 0), SPACING, {}, tooth=26, jaw="upper")
+        assert out["occupied"] and out["by"] == "crown"
+
+    def test_a_lower_crown_still_occupies_its_lower_site(self):
+        m = self.two_jaws()
+        m[16:25, 16:25, 30:42] = CROWN          # sits on the lower ridge
+        out = site_is_occupied(m, (20, 20, 0), SPACING, {}, tooth=36, jaw="lower")
+        assert out["occupied"] and out["by"] == "crown"
+
+    def test_a_piece_is_assigned_whole_not_voxel_by_voxel(self):
+        """An upper bridge reaching a little below the midpoint (44.5 here)
+        still belongs to the upper jaw: counting voxels across the split would
+        let its lower edge occupy the lower site."""
+        m = self.two_jaws()
+        m[16:25, 16:25, 40:60] = BRIDGE         # centroid 49.5, 5 slices (405 voxels) below 44.5
+        out = site_is_occupied(m, (20, 20, 0), SPACING, {}, tooth=36, jaw="lower")
+        assert not out["occupied"]
+
+    def test_with_one_jaw_in_the_column_every_voxel_counts(self):
+        """A mandible-only scan has nothing to split on, so it keeps the old rule."""
+        m = blank()
+        m[10:31, 10:31, 10:30] = LOWER_JAW
+        m[16:25, 16:25, 30:42] = CROWN
+        out = site_is_occupied(m, (20, 20, 0), SPACING, {}, tooth=36, jaw="lower")
+        assert out["occupied"]
+
+
 class TestFeasibility:
     def make(self, jaw, height, width):
         from src.data.implant_sites import SiteMeasurement

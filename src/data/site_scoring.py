@@ -62,7 +62,9 @@ def score_one(mask, spacing, rules: dict) -> list[dict]:
                 continue
 
             centre = (info["xy"][0], info["xy"][1], 0)
-            occ = site_is_occupied(oriented, centre, spacing, centroids, tooth=tooth)
+            # `jaw`, so a restoration in the other jaw directly above or below
+            # cannot occupy this site (v4.0.1; see `site_is_occupied`).
+            occ = site_is_occupied(oriented, centre, spacing, centroids, tooth=tooth, jaw=jaw)
             m = measure_site(oriented, centre, jaw, spacing)
             verdict = feasibility(m, **rules)
 
