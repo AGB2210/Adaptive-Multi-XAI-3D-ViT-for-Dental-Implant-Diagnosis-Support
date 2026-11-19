@@ -172,6 +172,18 @@ def main() -> None:
     art = artifacts_dir(cfg)
     out = Path(args.out or art / f"results_geometric_baseline_fold{fold}.json")
     out.parent.mkdir(parents=True, exist_ok=True)
+
+    # The per-site rows, beside the summary. The JSON alone held aggregates, so
+    # the report's comparison with the ViT on the same sites, and every
+    # interval on it, could not be recomputed from held files (v4.0.1).
+    sites_out = out.with_name(out.stem + "_sites.csv")
+    with sites_out.open("w", encoding="utf-8", newline="") as fh:
+        fh.write("case_id," + ",".join(f"geo_{n}" for n in mm_names) + ","
+                 + ",".join(f"true_{n}" for n in mm_names) + "\n")
+        for i, case_id in enumerate(cases.ids):
+            fh.write(f"{case_id}," + ",".join(f"{v:.6f}" for v in pred[i]) + ","
+                     + ",".join(f"{v:.6f}" for v in true[i]) + "\n")
+    log.info("wrote %s", sites_out)
     out.write_text(json.dumps({
         "split": args.split, "fold": fold, "n": len(cases.ids),
         "targets": list(mm_names),

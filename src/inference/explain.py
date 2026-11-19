@@ -5,12 +5,17 @@ The gate and the fusion are `src.xai.adaptive` -- `ConfidenceGate` and `fuse`
 all four methods and the agreement-weighted fusion, with the circularity guard
 intact (weighted on insertion AUC, evaluated on deletion AUC).
 
-Three differences from the research scripts, each stated on the result rather
+Four differences from the research scripts, each stated on the result rather
 than hidden in it:
 
   * GradientSHAP baselines. The scripts draw them from TRAINING patches of the
     checkpoint's own fold. The app has no training cache, so it uses blurred
     copies of the input -- GradientSHAP's own documented fallback.
+  * The deletion replacement for the fusion's weights and its held-out check.
+    The founded research setting replaces deleted voxels with the training
+    mean; the app has no training data to average, so it uses a blurred copy of
+    the patch, the replacement the report's deletion/insertion section shows
+    barely separates the methods. Stated on the result since v4.0.1.
   * The gate threshold comes from `calibration.json` when the checkpoint has
     one. Without it a fixed default is used and labelled as unfitted.
   * On a millimetre head the fusion integrates `score="deviation"`, which is the
@@ -166,6 +171,9 @@ def explain_patch(
     result["primary_map"] = "fused" if mode == "fuse" else fused["selected_method"]
     result["notes"].append("GradientSHAP baselines are blurred copies of this patch: the app "
                            "has no training patches to draw from, as the research runs did")
+    result["notes"].append("the fusion weights and the deletion check replace voxels with a "
+                           "blurred copy of the patch, not the training mean the research runs "
+                           "used, so they separate the methods less sharply")
     if not is_prob:
         result["notes"].append("deletion/insertion on a millimetre head is read as deviation "
                                "from the full-input prediction (score='deviation')")

@@ -408,6 +408,14 @@ def main() -> None:
     runtime_path = art / "xai_runtime.csv"
     if runtime_path.exists():
         runtimes = pd.read_csv(runtime_path).set_index("method")["seconds_mean"].to_dict()
+        # Only the methods this run fused. `run_xai.py` also times methods that
+        # are scored beside the ensemble but not in it -- `gradcam_input` -- and
+        # summing every row costed the full ensemble at 37.57 s where its four
+        # methods take 37.48 s (v4.0.1).
+        missing = [m for m in args.methods if m not in runtimes]
+        if missing:
+            raise KeyError(f"{runtime_path} has no measured time for {missing}")
+        runtimes = {m: runtimes[m] for m in args.methods}
         sweep = pareto_sweep(per_case, runtimes, cheap_method=gate.cheap_method)
         pd.DataFrame(sweep).to_csv(art / "results_pareto.csv", index=False)
         pareto_curve(sweep, art / "figures" / "pareto_compute_vs_faithfulness.png")
