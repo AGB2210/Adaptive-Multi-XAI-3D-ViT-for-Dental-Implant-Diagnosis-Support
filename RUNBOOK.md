@@ -349,6 +349,12 @@ what each absence costs, so nobody has to work it out from a file list.
 
 ### What was already settled, and what the rows said when they came
 
+> **Superseded for the explanations.** This section records the August run as
+> its rows arrived. Its randomisation and localisation readings were remade at
+> v4.0.0 on both fold-0 models and over ten draws of random weights, and they
+> changed: see the README's status table. The headline is now the October
+> five-fold run, scored against the v4.0.1 labels.
+
 All five folds were trained and pooled in August, the XAI suite was run, and a
 CNN baseline was measured on fold 0. That run cost about ₹455. Its rows arrived
 on 11 October, and `scripts/summarise_results.py` was run on them as they came.

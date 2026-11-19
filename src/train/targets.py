@@ -9,12 +9,12 @@ to two measurements:
 
 Training on it compiles 12.0 into the weights. That matters more than it sounds,
 because the threshold is the single largest lever in the project. Measured on the
-mandibular teeth-tier cohort, over the 705 sites that need an implant, with the
-width rule held at 6 mm:
+mandibular teeth-tier cohort, over the 719 sites that need an implant (v4.0.1
+labels), with the width rule held at 6 mm:
 
-    height rule 10 mm -> 287 infeasible (40.7%)
-    height rule 12 mm -> 409 infeasible (58.0%)
-    height rule 14 mm -> 516 infeasible (73.2%)
+    height rule 10 mm -> 294 infeasible (40.9%)
+    height rule 12 mm -> 416 infeasible (57.9%)
+    height rule 14 mm -> 525 infeasible (73.0%)
 
 A 2 mm revision moves a third of the answers. As a classifier that revision costs
 five folds of retraining; predicting millimetres, it costs a re-score. This is the

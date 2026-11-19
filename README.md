@@ -31,37 +31,37 @@ threshold is a re-score of a CSV, not a reprocess of 28 GB.
 | Stage | State |
 |---|---|
 | Label builder, arch fitting, site measurement | **Done** — validated against real anatomy |
-| Site labels built | **Done** — 6,781 mandibular sites, 486 patients |
+| Site labels built | **Done** — 6,781 mandibular sites, 486 patients, 719 needing an implant. Corrected in v4.0.1: a crown, bridge or implant in the OTHER jaw directly above or below a site had counted as occupying it, which marked 14 edentulous lower sites as needing nothing; the rebuilt table differs only in those labels |
 | Native-resolution cache builder, patch dataset, training wiring | **Done** — the full cache is built: 522 volumes, 26.4 GB, ~19 min on the rented box, and 14 minutes on a laptop with the disk for it |
 | Pipeline run end to end on real scans | **Done** — all five XAI stages |
 | Test suite | **Green** on Python 3.12, ruff clean — the one version CI gates. Older is refused; newer is not tested |
-| XAI stack on the site task | **Done, and now held as rows** (received 11 October; `REPORT.md` §C8q). **Localisation**, re-run after the mask fix (v3.4.0): enrichment against the canal is Grad-CAM 1.92, attention rollout 1.60, Integrated Gradients 1.45 and GradientSHAP 0.65, where 1.0 is chance. The GradientSHAP figure is from a re-run here at the configured 200 samples on the same 189 cases: the August row, 0.69, was made at 24, because `run_localization.py` did not read the setting until v3.13.0. The re-run moved it by -0.04 at the median and changed no ordering. Compared on the same 189 cases Grad-CAM leads rollout by 0.23 [0.01, 0.40], which does not survive allowing for the six comparisons made, so no best localiser is named. **The pointing rate is not 0.000**, as every document said until v3.12.0: attention rollout hit the canal in 2 of 189 cases, and GradientSHAP in 1 at 24 samples and in none at 200; a peak placed at random hits 0.45% of the time, and no method is distinguishable from that. **Randomisation**: attention rollout is the only method whose map goes negative against its trained self (median -0.33); Integrated Gradients keeps 0.73. **Deletion and insertion**, mean baseline, scored by absolute change: GradientSHAP is separated from every other method on both, and the two token-resolution methods are last on insertion. The three criteria name three different methods |
-| Training on the site task | **All five folds done and pooled** on a rented RTX 4090 in August. Pooled AUROC 0.9535, patient-clustered 95% CI [0.9424, 0.9636], over 6,781 sites from 486 patients, each scored once by the model that never saw it; height MAE 3.45 mm [3.33, 3.57] against a floor of 6.90, width 2.57 mm [2.49, 2.64] against 3.58. Those five were trained on the label table before the rebuild: six of its 6,787 rows carried an impossible height as 0.0 mm (2 to 6 of them in any one round's ~4,070 training rows). **A second fold 0 was trained in October at v3.11.0 on the rebuilt table.** On fold 0's 97 test patients it lowers height MAE by 0.25 mm [0.08, 0.43] and changes nothing else that was measured: feasibility agreement is 0.656 for both |
-| Inference app | **Built, tested, and run on both real fold-0 checkpoints** — FastAPI server and browser page, started by `start.bat`. Each loads with its own companion files, analyses held-out patients and explains a site (59 s at the configured settings on a 4 GB laptop GPU); the August model's numbers in the app match the rows its pooling wrote in August to 0.002 mm. With a mask it is the measured pipeline; the image-only path waits on a trained localiser (see "Known limitation"). **Until v3.13.0 a calibrated model's "needs an implant" call was not the measured one**: the app compared the temperature-scaled probability with a threshold tuned on the unscaled one, and on fold 0's test patients that showed 6 of the August model's 170 such sites, and 8 of the October model's 146, as "no implant needed". The threshold is now moved onto the scale of the probability shown, and both models' calls equal the tuned ones on every site |
+| XAI stack on the site task | **Done on both fold-0 models, at v4.0.0, rows held** (`artifacts_sites/results_v4.0.0/`). **Localisation** on 189 test sites whose measured verdict is infeasible: no method points at the canal (rollout's peak lands in it in 2 of 189 on August, none on October; chance is 0.45%). The ranking belongs to the model: Grad-CAM leads on August (1.92) and falls below chance on October (0.48), where attention rollout leads (1.40). Rollout alone puts more mass on the nerve than on the jawbone, on both. **Randomisation**, over ten draws of random weights: the endpoints of rollout and both Grad-CAM variants change sign between draws, so one draw cannot order them; averaged, Grad-CAM (input) decorrelates (−0.01), Grad-CAM nearly (0.05-0.08) and rollout keeps the most (0.13-0.24). Integrated Gradients (0.75) and GradientSHAP (0.35) barely move between draws. The August claim that rollout alone decorrelates (−0.33) was one draw and is withdrawn. **Deletion and insertion**, mean baseline, deviation score: GradientSHAP is best on both, on both models. **Ceiling control**: made at other settings than the canal scores; a matched re-run is requested |
+| Training on the site task | **Two five-fold runs, both pooled.** The October run is the headline: AUROC 0.9506 [0.9389, 0.9615] over 6,781 sites from 486 patients, each scored once by the model that never saw it; height MAE 3.41 mm [3.30, 3.52] against a floor of 6.90, width 2.54 mm [2.47, 2.61] against 3.58 (scored against the v4.0.1 labels). Its fold 0 was trained in October, folds 1-4 in November on a rented RTX PRO 4500. The August run, trained with six impossible 0.0 mm heights among 6,787 rows, is the comparison: compared site by site nothing separates the two (AUROC −0.004 [−0.011, +0.002], height −0.04 mm [−0.11, +0.02]) |
+| Inference app | **Built, tested, and run on both real fold-0 checkpoints** — FastAPI server and browser page, started by `start.bat`. Each loads with its own companion files, analyses held-out patients with or without a mask (the trained localiser places the sites when there is none) and explains a site (59 s at the configured settings on a 4 GB laptop GPU); the August model's numbers in the app match the rows its pooling wrote to 0.002 mm. **Until v3.13.0 a calibrated model's "needs an implant" call was not the measured one**: the temperature-scaled probability was compared with a threshold tuned on the unscaled one, which showed 6 of the August model's 170 such sites, and 8 of the October model's 146, as "no implant needed". Its fusion replaces deleted voxels with a blurred copy of the patch (it has no training data to average), and says so |
 | Hand-back from a GPU run | **Rehearsed end to end, from both starting points, with every exit code recorded.** RUNBOOK 4 and 6 on 14 scans: 31 commands, all exit 0, the archive packed by `pack_handback.py`, verified, its tables recomputed by `summarise_results.py`, and its fold-0 files loaded into the app, which analysed a real scan with and without its mask and explained a site at the configured settings (61 s, 1.9 GB of a 4 GB GPU). Then the same from a folder written by the v3.4.0 code: its five checkpoints load, and predict within 0.004 mm of ones trained by the current code. Those are one-epoch models; the rehearsals prove the files fit, and say nothing about a result. Rehearsed again at v3.13.0 on fifteen patients after five of the scripts changed: 31 commands, 29 exit 0, and two calibration steps that exit 1 by design on a split too small to calibrate |
-| Site localiser | **Written and timed, not trained.** One epoch of fold 0 on the whole cohort: 645 s on a 4 GB laptop GPU, validation median position error 6.3 mm after it. No trained localiser exists yet, so the app's image-only path has no measured error |
-| Baselines | A CNN was measured on fold 0 and is ahead there; architecture selection is outside this project's scope, so it is recorded and not pursued. The geometric estimator was run on fold 0's test sites and declines to answer on 81.4% of them. On the 252 it measures, height MAE is 6.60 mm against a floor of 5.72 for those sites and 3.31 for the ViT on the same sites; width is 6.68 mm against 4.28 and 2.65; feasibility agreement is 0.50 [0.43, 0.59] against the ViT's 0.65 [0.58, 0.72]. It is worse than predicting the median on both measurements. Documents before v3.13.0 say "6.60 against its own floor of 7.05": that floor was over all 1,355 sites, not the 252 |
-| Result files | **Held as rows since 11 October**: the pooled predictions and every table of the 30–31 August run, checked by checksum and recomputed by `summarise_results.py`. Every figure in this table comes from those rows, except two that were re-measured here on 12 October with the August fold-0 checkpoint (`REPORT.md` §C8r): GradientSHAP's localisation figure, whose rows are `results_localization_shap200.csv`, and the geometric baseline's comparison on its own sites. Not held: the August checkpoints for folds 1–4, which no longer exist; the adaptive layer's ablations and the method runtimes, which that run did not write; and the ceiling control's script |
+| Site localiser | **Trained on fold 0 and in the app.** Validation median position error 1.33 mm against a 3 mm bar set before training; on fold 0's 97 test patients 1.25 mm [1.15, 1.34], and localising adds 0.22 mm [0.11, 0.34] to the height error. Weakest where it matters: 2.83 mm on the 140 test sites that need an implant |
+| Baselines | A CNN was measured on fold 0 of the August run and is ahead there; architecture selection is outside this project's scope, so it is recorded and not pursued. The geometric estimator declines to answer on 81.4% of fold 0's test sites. On the 252 it measures, height MAE is 6.60 mm against a floor of 5.72 for those sites and 3.20 for the October ViT on the same sites; width is 6.68 mm against 4.28 and 2.72; feasibility agreement 0.50 against 0.65. It is worse than predicting the median on both measurements; its per-site rows are kept since v4.0.1 |
+| Result files | **Held as rows**: both runs' pooled predictions (the October run's in `artifacts_sites/results_v4.0.0/rescored_v4.0.1/`, scored against the corrected labels), every explanation run of v4.0.0 on both fold-0 models, the adaptive layer's ablations and runtimes, the localiser's evaluation and the geometric estimator's per-site rows. Not held: the August checkpoints for folds 1-4, and the CNN's rows |
 | Guide sign-off on clinical thresholds | **Pending** |
 
 **The headline result is a negative one, and it is stated here rather than
 buried.** Pooled over all 6,781 sites, the model's feasibility verdict agrees
-with the measured one 67.4% of the time, 95% CI [66.1, 68.6] (0.656 to 0.702
-per fold). Over the 705 sites that need an implant -- the only ones the
-question is asked of -- it is 72.3% [68.4, 76.0]. Mean absolute error on height
-is 3.45 mm against a rule whose entire safety margin is 2 mm, so this is
+with the measured one 67.4% of the time, 95% CI [66.2, 68.7] (0.656 to 0.692
+per fold). Over the 719 sites that need an implant -- the only ones the
+question is asked of -- it is 73.6% [70.0, 77.0]. Mean absolute error on height
+is 3.41 mm against a rule whose entire safety margin is 2 mm, so this is
 arithmetic rather than an unlucky split. **What is defensible is a screening
 aid that flags sites for human review, not a decision tool.**
 
 Which way it fails depends on which sites are counted, and until the rows came
 back only the first half of this was known. Over all sites the errors lean
-toward calling a site feasible that is not: 21.6% of sites against 11.1% the
-other way, a difference of 10.5 points [8.7, 12.2]. That lean comes from the
+toward calling a site feasible that is not: 21.5% of sites against 11.1% the
+other way, a difference of 10.4 points [8.7, 12.2]. That lean comes from the
 occupied sites, where no implant is being planned. **Among the sites that need
-one it is not there**: 12.3% are called feasible and measure infeasible, 15.3%
-the reverse, and the difference, -3.0 points [-7.7, +1.5], is not separated
-from zero. One site in eight called feasible when it is not is still the
-figure that rules out unsupervised use.
+one it goes the other way**: 10.4% are called feasible and measure infeasible,
+16.0% the reverse, a lean of 5.6 points [1.2, 10.1] toward the cautious call.
+One site in ten called feasible when it is not is still the figure that rules
+out unsupervised use.
 
 Both pipelines now produce a `CaseSet` (`src/xai/runner.py`), so the five XAI
 scripts no longer care which task they are on: a case is a whole scan or a
@@ -305,6 +305,13 @@ of its positives (709 → 705), and nothing else in the table changes. Every
 count and floor below is for that table, and was recomputed at v3.7.3 by
 rebuilding it from the masks.
 
+**v4.0.1 moved 14 of them back.** The occupancy test counted a crown, bridge or
+implant in the OTHER jaw, directly above or below a site, as occupying it. A
+restoration now occupies only its own jaw, and 14 trainable lower sites with no
+tooth of their own become sites that need an implant (705 → 719); nothing else
+in the table changes. Both training runs used the earlier table, and every
+figure is scored against the corrected one.
+
 Three majors in a day is not inflation. Each marks a point where a number
 produced before it stops meaning the same thing as one produced after -- v2.0.0
 changed the labels, v3.0.0 changed what the model predicts -- and the floors move
@@ -327,13 +334,13 @@ feasible = available_height_mm >= 12.0 and ridge_width_mm >= 6.0
 ```
 
 That matters because the threshold is the largest single lever in the project.
-Over the 705 mandibular sites that need an implant, with the width rule held at
+Over the 719 mandibular sites that need an implant, with the width rule held at
 6 mm:
 
 ```
-height rule 10 mm -> 287 infeasible (40.7%)
-height rule 12 mm -> 409 infeasible (58.0%)
-height rule 14 mm -> 516 infeasible (73.2%)
+height rule 10 mm -> 294 infeasible (40.9%)
+height rule 12 mm -> 416 infeasible (57.9%)
+height rule 14 mm -> 525 infeasible (73.0%)
 ```
 
 A 2 mm revision moves a third of the answers. As a classifier that revision costs
