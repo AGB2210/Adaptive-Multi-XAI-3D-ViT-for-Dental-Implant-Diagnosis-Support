@@ -670,7 +670,7 @@ for k in 1 2 3 4; do python scripts/run_adaptive.py --config configs/sites.yaml 
 
 **Score both Grad-CAMs if you are re-running any of these.** `gradcam`, the one
 every recorded figure was measured on, takes its channel weights from the CLS
-token's gradient alone and sits on chance on the planted-signal task;
+token's gradient alone and is unreliable on the planted-signal task;
 `gradcam_input` is the usual construction for a CLS-pooled ViT (`README.md`,
 "What `gradcam` measures here"). It is not in the default ensemble, so name it:
 

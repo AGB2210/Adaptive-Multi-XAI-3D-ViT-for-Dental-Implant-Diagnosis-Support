@@ -521,13 +521,16 @@ activations the prediction does not depend on. **Every `gradcam` figure recorded
 by this project is that map**, and a paper should describe it that way and not
 as Grad-CAM in Selvaraju et al.'s sense.
 
-On the planted-signal task, where the right answer is known, it sits on chance:
-median enrichment 0.20 to 1.39 across eight trained models, with the worst
-deletion AUC of the four methods in every one. The usual construction for a
-CLS-pooled ViT -- the tokens *entering* the last block -- is registered as a
-separate method, `gradcam_input`. It is above chance in seven of the eight and
-is still the weaker of the two token-resolution methods: it beats attention
-rollout in none of them and returns an empty map in up to a third of cases.
+On the planted-signal task, where the right answer is known, it is unreliable:
+over two runs of eight trained models its median enrichment is at or under
+chance (1.05) in ten of the sixteen and ranges from 0.20 to 3.66, with the
+worst deletion AUC of the four methods in fifteen. The two runs differ that
+much with no change to the code, because GPU training is not bit-reproducible.
+The usual construction for a CLS-pooled ViT -- the tokens *entering* the last
+block -- is registered as a separate method, `gradcam_input`. It is above chance
+in fourteen of the sixteen and is still the weaker of the two token-resolution
+methods: it beats attention rollout in four of them and returns an empty map in
+up to a third of cases.
 
 `gradcam` stays in the ensemble unchanged, because replacing it changes what
 every recorded figure means. `python scripts/compare_gradcam_tokens.py`

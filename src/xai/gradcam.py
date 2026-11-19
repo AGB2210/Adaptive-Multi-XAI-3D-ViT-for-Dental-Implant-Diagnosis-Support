@@ -33,28 +33,39 @@ its own method, `gradcam_input`, so `--methods ... gradcam gradcam_input` scores
 the two side by side and neither overwrites the other's column.
 
 MEASURED WHERE THE ANSWER IS KNOWN, by `scripts/compare_gradcam_tokens.py`.
-Eight ViTs trained on the planted-signal task until validation macro AUROC
-passed 0.97, each scored on 60 unseen cases. Enrichment on the planted region,
-where 1.0 is chance, as the median per model; deletion AUC on the class
-probability, where lower is better, as the mean per model:
+Two runs of eight ViTs (seeds 0-7; October at the commit that added this
+method, and again in November at v4.0.1 with no change to the code it runs),
+each trained on the planted-signal task until validation macro AUROC passed
+0.97 and scored on 60 unseen cases. Enrichment on the planted region, where 1.0
+is chance, as the median per model; deletion AUC on the class probability,
+where lower is better, as the mean per model:
 
-                         median enrichment      deletion AUC    empty maps
-    gradcam              0.20 - 1.39            0.44 - 0.71      0 - 22%
-    gradcam_input        0.94 - 5.00            0.25 - 0.50      0 - 32%
-    attention_rollout    3.94 - 8.19            0.17 - 0.38      none
-    integrated_gradients 40.1 - 58.3            0.12 - 0.34      none
+                         run  median enrichment  deletion AUC  empty maps
+    gradcam               1   0.20 - 1.39        0.44 - 0.71    0 - 22%
+                          2   0.59 - 3.66        0.35 - 0.70    0 - 35%
+    gradcam_input         1   0.94 - 5.00        0.25 - 0.50    0 - 32%
+                          2   0.95 - 8.08        0.24 - 0.53    0 - 35%
+    attention_rollout     1   3.94 - 8.19        0.17 - 0.38    none
+                          2   1.58 - 6.44        0.17 - 0.45    none
+    integrated_gradients  1   40.1 - 58.3        0.12 - 0.34    none
+                          2   33.6 - 56.4        0.08 - 0.39    none
 
-The default sits on chance, on a signal the model demonstrably reads: under
-1.05 in six of the eight models and never above 1.4, with the highest deletion
-AUC of the four methods in every model. The block-input map is above chance in
-seven of eight and has the lower deletion AUC of the two in all eight. It is
-not a rescue: it beats rollout in none of the eight, and because Grad-CAM ends
-in a ReLU it returns no map at all -- zero everywhere -- in up to a third of cases.
+Training on a GPU is not bit-reproducible, and the two runs show how far that
+moves a Grad-CAM figure. The default is unreliable rather than reliably at
+chance, on a signal the model demonstrably reads: its median is at or under
+1.05 in ten of the sixteen models (six, then four) and as high as 3.66 in one,
+and it has the highest deletion AUC of the four methods in fifteen of sixteen.
+The block-input map is above chance in fourteen of sixteen and has the lower
+deletion AUC of the two in fifteen. It is not a rescue: its median beats
+rollout's in four of the sixteen, all in the second run, and because Grad-CAM
+ends in a ReLU it returns no map at all -- zero everywhere -- in up to a third
+of cases. The second run's rows are held in
+`artifacts_sites/results_v4.0.0/rescored_v4.0.1/`; the first run's were a
+printout and are not.
 
-One earlier run disagrees and is not hidden: fold 0's `xai_sanity.csv` has the
-default at a median of 3.45 over 8 cases, on one model. Sixty times the cases,
-over eight models, is the stronger evidence, and the mechanism above does not
-depend on either.
+One earlier run on real data is not hidden either: fold 0's `xai_sanity.csv`
+has the default at a median of 3.45 over 8 cases, on one model. The mechanism
+above does not depend on any of these runs.
 """
 
 from __future__ import annotations
