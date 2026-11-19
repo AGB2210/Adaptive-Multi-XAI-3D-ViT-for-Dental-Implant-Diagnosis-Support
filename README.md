@@ -245,8 +245,8 @@ from the checkpoint.
 Measured over all 522 usable scans, of the sites that need an implant:
 
 ```
-mandible    884 needed,  819 measurable   92.6%
-maxilla    2682 needed,   35 measurable    1.3%
+mandible    903 needed,  837 measurable   92.7%
+maxilla    2688 needed,   41 measurable    1.5%
 ```
 
 99% of the unmeasurable maxillary sites have no bone voxels at all — after an
@@ -255,7 +255,7 @@ upper tooth is lost the ridge resorbs, the sinus pneumatises, and ToothFairy3's
 annotation gap as a clinical verdict.
 
 Nothing important is lost: the inferior alveolar canal is annotated in **every**
-scan, and nerve clearance limits 372 of the 409 infeasible sites — which is both
+scan, and nerve clearance limits 379 of the 416 infeasible sites — which is both
 the real clinical danger and a target an edge detector cannot fake, because the
 canal is a dark tube inside bone rather than a bright edge.
 
@@ -359,10 +359,14 @@ visual task -- so a high AUROC there is a sanity check, not a finding.
 ## The three numbers to quote a result against
 
 ```
-needs_implant     BCE floor 0.3337   AUROC floor 0.500   AP floor 0.1040
+needs_implant     BCE floor 0.3381   AUROC floor 0.500   AP floor 0.1060
 available_height  MAE floor 6.90 mm  RMSE floor 7.95 mm
 ridge_width       MAE floor 3.58 mm  RMSE floor 4.40 mm
 ```
+
+These are for the v4.0.1 table (719 positives); both training runs printed
+0.3337 and 0.1040, for the 705 of the table they trained on. The millimetre
+floors did not move, because no measurement changed.
 
 `train.py` prints the floor before the first epoch. **It moves with the label
 set** — the superseded three-label task's floor was 1.0652, and quoting it here
@@ -547,12 +551,12 @@ pipeline** — a new patient arrives with an image and no segmentation.
 `src/models/localiser.py` is the site-detection step that was missing: a 3D
 U-Net predicting the fourteen lower sites, their in-view status and the scan's
 orientation from the image alone, trained on the same folds as the site model
-(RUNBOOK 4f). **It has not been trained on the cohort yet, so it has no measured
-error.** Until `eval_localiser.py` has run, the image-only path in the app is
-built and tested but unmeasured, and the mask path is the one to quote. Its
-evaluation reports the number that matters: how much the site model's height
-and width error grows when its patches are placed by the localiser instead of
-the mask.
+(RUNBOOK 4f). **It is trained on fold 0 only.** `eval_localiser.py` measured it
+on fold 0's 97 test patients: median position error 1.25 mm [1.15, 1.34], and
+placing the site model's patches by the localiser instead of the mask adds 0.22
+mm [0.11, 0.34] to its height error -- but 2.83 mm of position error on the 140
+sites that need an implant, the ones that matter. The image-only path in the app
+is therefore measured on one fold, and the mask path remains the one to quote.
 
 ## CI
 
@@ -565,7 +569,7 @@ ruff                                    rules pinned in pyproject, linter pinned
 pytest
 every config resolves                   out_dir must sit under artifacts_dir
 training runs end to end on synthetic    config -> loaders -> loss -> metrics -> checkpoint
-predictions come back in millimetres     on a REAL checkpoint, not a mock
+predictions come back in millimetres     on the checkpoint the gate above wrote, not a mock
 ```
 
 The last three are the expensive ones and the reason they exist: each catches a

@@ -29,8 +29,8 @@ methods also written from scratch. Explanations are scored against the inferior
 alveolar canal: if the model says *"not feasible, nerve too close"*, we check
 whether the explanation actually points at the nerve.
 
-**Scope is the lower jaw only.** Of the sites that need an implant, 92.6% are
-measurable in the mandible (819 of 884) and 1.3% in the maxilla (35 of 2,682) --
+**Scope is the lower jaw only.** Of the sites that need an implant, 92.7% are
+measurable in the mandible (837 of 903) and 1.5% in the maxilla (41 of 2,688) --
 after an upper tooth is lost the ridge resorbs and ToothFairy3's `UpperJaw` mask
 does not cover the remnant. Excluded on purpose; a finding, not an oversight.
 See `README.md`.
@@ -159,15 +159,17 @@ number written here -- it only goes up as tests are added, and a runbook that
 tells you to halt on `385 passed` because it was written at 380 wastes your
 time. `0 failed` is the gate.
 
-**One skip is expected, and following this runbook will not clear it.** The
-summary line ends `1 skipped`, and that is correct. The skipped test checks that
-the **1 mm whole-volume cache** is correctly detected as stale against the 256
-config, and it skips when that cache is absent. Nothing on this run list builds
-it -- step 4b builds the *site* cache, `artifacts_sites/cache/`, which is a different
+**Two skips are expected, and following this runbook will not clear them.** The
+summary line ends `2 skipped`, and that is correct. One checks that the **1 mm
+whole-volume cache** is correctly detected as stale against the 256 config, and
+it skips when that cache is absent. Nothing on this run list builds it -- step
+4b builds the *site* cache, `artifacts_sites/cache/`, which is a different
 directory for a different task. The 1 mm cache belongs to the superseded
 whole-volume pipeline, so on a machine set up for the site task this test skips
-permanently and correctly. CI reports the same skip for the same reason. Any
-*other* skip is worth asking about.
+permanently and correctly. The other is `tests/test_browser.py`, which drives a
+real browser through Playwright and skips where Playwright is not installed;
+`requirements.txt` does not install it (README, "Browser tests"). CI reports
+the same two skips for the same reasons. Any *other* skip is worth asking about.
 
 ```bash
 python scripts/check_imports.py
@@ -237,6 +239,13 @@ for folds 1-4.
 
 So what a run is for has narrowed. **It exists to bring back the three things
 that are still not held as files:**
+
+> **All three came back (19 November).** October folds 1-4 were trained at
+> v4.0.0 and pooled with October's fold 0; the explainability rows were remade
+> at v4.0.0 on both fold-0 models; the fold-0 localiser was trained and
+> evaluated. The table below is kept as the request it was. A new run now has
+> one job outstanding, the matched ceiling control, and its settings are fixed
+> in the message that asks for it, not here.
 
 | | What | Why it is wanted |
 |---|---|---|
@@ -408,9 +417,21 @@ python -c "from src.data.site_dataset import load_sites; d=load_sites('artifacts
 705 need an implant | 409 not feasible
 ```
 
-`measure_site` no longer clamps an impossible negative height to 0.0 mm; it
-returns NaN and the row is dropped as unmeasurable, which removes 6 trainable
-rows. Recorded at v3.7.3 by rebuilding the table from the masks: it differs from
+**At v4.0.1 the occupancy rule changed deliberately, and it prints:**
+
+```
+6781 sites 486 patients
+719 need an implant | 416 not feasible
+```
+
+A crown, bridge or implant now occupies only a site in its own jaw; before, one
+in the upper jaw directly above an empty lower site occupied it. 14 rows change
+from no need to need, and nothing else. Both five-fold runs trained on the
+v3.4.0 table and are scored against this one.
+
+At v3.4.0, `measure_site` stopped clamping an impossible negative height to
+0.0 mm; it returns NaN and the row is dropped as unmeasurable, which removes 6
+trainable rows. Recorded at v3.7.3 by rebuilding the table from the masks: it differs from
 the v3.0.1 table on ten rows, all of them a height of 0.0 that is now NaN, and
 on nothing else.
 
@@ -699,14 +720,17 @@ the architecture argument is over; better to know before writing results around
 it.
 
 **It declines most sites, so read it on the sites it answers.** On fold 0's test
-split it measured 252 of 1,355, and only 27 of the 138 that need an implant.
+split it measured 252 of 1,355, and only 27 of the 140 that need an implant
+(138 before the v4.0.1 labels).
 Those 252 are not a sample of the rest: their own no-information floor is
 5.72 mm for height, against 7.05 mm over all 1,355. Until v3.13.0 the script
 divided by the second, and "6.60 mm, 0.94 of its floor" is what every document
 then said. On its own sites it is 6.60 against 5.72, **1.15 of the floor**, and
-the ViT's error on the same 252 sites is 3.31 mm; for width, 6.68 against 4.28
-(1.56) where the ViT has 2.65. Feasibility agreement there is 0.50 [0.43, 0.59]
-for the baseline and 0.65 [0.58, 0.72] for the ViT. The script now prints the
+the August ViT's error on the same 252 sites is 3.31 mm; for width, 6.68
+against 4.28 (1.56) where that ViT has 2.65. Feasibility agreement there is 0.50
+[0.43, 0.59] for the baseline and 0.65 [0.58, 0.72] for the ViT. The October
+fold-0 ViT, the headline model, has 3.20 mm, 2.72 mm and 0.65 on the same
+sites. The script now prints the
 floor of the sites it measured, with the other beside it, and
 `summarise_results.py` does the same.
 
@@ -849,7 +873,7 @@ localisation results do not depend on any of this.
 scores exactly this**, so compare against it and never against zero:
 
 ```
-needs_implant       BCE floor 0.3337   AUROC floor 0.500   AP floor 0.1040
+needs_implant       BCE floor 0.3381   AUROC floor 0.500   AP floor 0.1060
 available_height_mm MAE floor 6.90 mm  RMSE floor 7.95 mm
 ridge_width_mm      MAE floor 3.58 mm  RMSE floor 4.40 mm
 ```
@@ -861,11 +885,12 @@ ridge_width_mm      MAE floor 3.58 mm  RMSE floor 4.40 mm
 | AUROC above 0.5 with a CI that excludes it | a real signal |
 
 The floor **moves with the label set**, and it moved when the audit fixes
-changed the labels: it was 1.2026 before, and the superseded three-label task's
-was 1.0652. Quoting any of them against another is a category error. `train.py`
+changed the labels: it was 1.2026 before, 0.3337 on the table both five-fold
+runs trained on (705 positives, before v4.0.1), and the superseded three-label
+task's was 1.0652. Quoting any of them against another is a category error. `train.py`
 solves for the current one and prints it; use what it prints.
 
-`needs_implant` has 10.4% prevalence, so **accuracy is meaningless on it** —
+`needs_implant` has 10.6% prevalence (10.4% before v4.0.1), so **accuracy is meaningless on it** —
 quote AUROC and AP with confidence intervals. For the millimetre heads quote MAE
 in millimetres beside its floor; an MAE with no floor next to it is unreadable.
 

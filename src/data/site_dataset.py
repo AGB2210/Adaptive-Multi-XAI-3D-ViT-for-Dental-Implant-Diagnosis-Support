@@ -57,10 +57,10 @@ def load_sites(
     buried in here.
 
     `jaws` defaults to the mandible alone, and that is a finding rather than a
-    preference. Measured over all 522 scans, of the sites that need an implant:
+    preference. Measured over all 522 scans (v4.0.1 labels), of the sites that need an implant:
 
-        mandible    884 needed, 819 measurable   (92.6%)
-        maxilla    2682 needed,  35 measurable   ( 1.3%)
+        mandible    903 needed, 837 measurable   (92.7%)
+        maxilla    2688 needed,  41 measurable   ( 1.5%)
 
     After a maxillary tooth is lost the alveolar ridge resorbs and the sinus
     pneumatises, and ToothFairy3's UpperJaw mask does not cover what remains --
@@ -68,7 +68,7 @@ def load_sites(
     them would teach the model to reproduce an annotation gap as a clinical
     verdict. The mandible loses nothing important: the inferior alveolar canal
     is annotated in 100% of scans, and nerve clearance is the limiting factor in
-    372 of the 409 infeasible sites, which is the question worth explaining.
+    379 of the 416 infeasible sites, which is the question worth explaining.
 
     Every count above is what `load_sites` returns from the current CSV. They
     moved when the occupancy fix landed (`needs_implant` 530 -> 709) and again
