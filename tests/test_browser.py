@@ -167,9 +167,25 @@ def analyse(page, files, mask=True):
 
 
 def analysed(page, files):
+    """Add the model, upload the scan, and return once its RESULT is on the page.
+
+    Not once the progress bar is hidden: it starts hidden, so that wait could
+    return before the analysis had begun. On a busy machine a test then read
+    the page early ('sites from' missing from `#scan-meta`), or removed a scan
+    mid-analysis and the server's correct 409 counted as a page error --
+    one run in four failed on 19 November, each test passing alone.
+    """
     add_model(page, files["model"])
     analyse(page, files)
     page.wait_for_selector("#scan-columns:not([hidden])", timeout=WAIT_MS)
+    page.wait_for_function(
+        "() => document.querySelectorAll('#tooth-chart .tooth').length === 14"
+        " && document.querySelector('#scan-meta').textContent.includes('sites from')"
+        # The sites are written before the predictions; `model ...` joins the
+        # line only when the predictions are in. textContent, not innerText,
+        # which collapses the separator's double space.
+        " && document.querySelector('#scan-meta').textContent.includes('  model ')",
+        timeout=WAIT_MS)
     page.wait_for_selector("#scan-progress[hidden]", state="attached", timeout=WAIT_MS)
 
 
