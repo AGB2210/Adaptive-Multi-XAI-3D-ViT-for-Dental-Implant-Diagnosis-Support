@@ -127,6 +127,7 @@ import importlib.util  # noqa: E402
 from pathlib import Path  # noqa: E402
 
 import pytest  # noqa: E402
+import torch  # noqa: E402
 
 from src.utils.config import load_config  # noqa: E402
 from src.xai import ENSEMBLE_METHODS  # noqa: E402
@@ -183,7 +184,7 @@ def test_the_scoring_seeds_give_32_tubes_and_the_training_seeds_43():
 @pytest.mark.parametrize("flag", [
     ["--n-train", "8"], ["--n-score", "8"], ["--epochs", "60"], ["--lr", "0.001"],
     ["--ig-steps", "64"], ["--shap-samples", "32"], ["--min-auroc", "0.5"],
-    ["--methods", "gradcam"],
+    ["--methods", "gradcam"], ["--max-epochs", "500"], ["--check-every", "1"],
 ])
 def test_every_deleted_option_is_refused(flag):
     mod = _script()
@@ -200,7 +201,8 @@ def test_the_csv_row_carries_every_setting():
     meta = dict.fromkeys(
         ["ig_steps", "shap_samples", "ig_reference", "shap_baselines", "target",
          "target_index", "topk", "n_train", "n_score", "n_scored", "epochs", "lr",
-         "seed", "heldout_auroc", "height_mae_ratio", "code_version", "git_commit"], 0)
+         "seed", "heldout_auroc", "height_mae_ratio", "code_version", "git_commit",
+         "max_epochs", "check_every", "n_val", "val_seed"], 0)
     scores = {"pointing_hit": 1, "mass_inside": 0.1, "enrichment": 2.0, "mask_fraction": 0.004}
 
     class IG:
@@ -218,3 +220,72 @@ def test_the_script_does_not_build_its_own_methods_or_baselines():
     text = SCRIPT.read_text(encoding="utf-8")
     for banned in ("build_method(", "make_baseline", "baseline=", "METHODS = ", "measured = "):
         assert banned not in text, banned
+
+
+def test_the_training_rule_constants():
+    mod = _script()
+    assert (mod.N_TRAIN, mod.N_VAL, mod.N_SCORE) == (96, 32, 64)
+    assert (mod.MAX_EPOCHS, mod.CHECK_EVERY, mod.LR, mod.BATCH) == (200, 5, 3.0e-4, 8)
+    assert (mod.MIN_AUROC, mod.MAX_HEIGHT_RATIO) == (0.85, 0.50)
+    assert not hasattr(mod, "EPOCHS")
+
+
+def test_the_validation_seeds_give_17_tubes_and_share_no_case():
+    mod = _script()
+    _, yv = make_tube_dataset(mod.N_VAL, seed=50_000, shape=(8,) * 3)
+    assert int(yv[:, 0].sum()) == 17
+    train = set(range(0, mod.N_TRAIN))
+    val = set(range(50_000, 50_000 + mod.N_VAL))
+    score = set(range(90_000, 90_000 + mod.N_SCORE))
+    assert not (train & val) and not (val & score) and not (train & score)
+
+
+class _Tiny(torch.nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.lin = torch.nn.Linear(8, 3)
+
+    def forward(self, x):
+        return self.lin(x.reshape(len(x), -1))
+
+
+def _tiny_data():
+    rng = np.random.default_rng(0)
+    x = rng.normal(size=(16, 1, 2, 2, 2)).astype(np.float32)
+    y = np.c_[rng.integers(0, 2, 16), rng.normal(18, 3, 16),
+              rng.normal(10, 2, 16)].astype(np.float32)
+    return x, y
+
+
+def test_training_stops_at_the_first_validation_check_that_passes(monkeypatch):
+    mod = _script()
+    x, y = _tiny_data()
+    results = iter([(0.90, 0.80), (0.80, 0.40), (0.90, 0.40)])
+    seen = []
+
+    def fake_gate(out, ys, y_train):
+        seen.append(y_train)
+        return next(results)
+
+    monkeypatch.setattr(mod, "gate_values", fake_gate)
+    n = mod.train_until_learned(_Tiny(), x, y, x[:8], y[:8], torch.device("cpu"), 50, 1e-3,
+                                batch=8, check_every=5)
+    assert n == 15                       # check 1 fails the ratio, check 2 the AUROC
+    assert len(seen) == 3
+    assert all(t is y for t in seen)     # the unstandardised training labels
+
+
+def test_training_that_never_passes_stops_the_run(monkeypatch):
+    mod = _script()
+    x, y = _tiny_data()
+    monkeypatch.setattr(mod, "gate_values", lambda *a: (0.5, 1.0))
+    with pytest.raises(SystemExit, match="not learned"):
+        mod.train_until_learned(_Tiny(), x, y, x[:8], y[:8], torch.device("cpu"), 10, 1e-3,
+                                batch=8, check_every=5)
+
+
+def test_the_csv_metadata_records_the_training_rule():
+    text = SCRIPT.read_text(encoding="utf-8")
+    for key in ('"epochs": epochs_trained', '"max_epochs": MAX_EPOCHS',
+                '"check_every": CHECK_EVERY', '"n_val": N_VAL', '"val_seed": 50_000'):
+        assert key in text, key

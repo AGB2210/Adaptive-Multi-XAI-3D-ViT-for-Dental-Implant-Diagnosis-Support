@@ -73,8 +73,8 @@ from tests.synthetic import make_tube_dataset, tube_mask  # noqa: E402
 log = get_logger("ceiling")
 
 # Fixed. Not options: a setting that can be passed can be passed by mistake.
-N_TRAIN, N_SCORE = 96, 64
-EPOCHS, LR, BATCH = 30, 3.0e-4, 8
+N_TRAIN, N_VAL, N_SCORE = 96, 32, 64
+MAX_EPOCHS, CHECK_EVERY, LR, BATCH = 200, 5, 3.0e-4, 8
 MIN_AUROC, MAX_HEIGHT_RATIO = 0.85, 0.50
 N_BASELINES, TOPK, TARGET = 16, 0.001, 1     # TARGET 1 = available_height_mm
 SHAPE = (96, 96, 96)
@@ -98,13 +98,27 @@ def require_committed_code() -> None:
                          "from a commit. Commit or discard them and re-run.")
 
 
-def train_until_learned(model, x, y, device, epochs: int, lr: float, batch: int = 8):
-    """Fit the planted task. The ceiling is only meaningful once the model has it.
+def train_until_learned(model, x, y, xv, yv, device, max_epochs: int, lr: float,
+                        batch: int = 8, check_every: int = 5) -> int:
+    """Fit the planted task until it is learned, judged on held-out validation cases.
 
-    A model that has not learned the tube has no reason to attribute to it, and
-    the resulting enrichment would measure the failure to converge rather than
-    the resolution bound this control exists to find.
+    The ceiling is only meaningful once the model has the task. A model that has
+    not learned the tube has no reason to attribute to it, and the resulting
+    enrichment would measure the failure to converge rather than the resolution
+    bound this control exists to find.
+
+    WHY "UNTIL" AND NOT A FIXED EPOCH COUNT. With these settings the ViT sits on
+    a plateau -- loss ~1.7, which is what a constant prediction scores -- for
+    about 30 epochs and then learns the task, and where the plateau ends moves
+    from run to run because GPU training is not bit-reproducible. A fixed 30
+    epochs stopped one run on the plateau (height ratio 0.984). So the stopping
+    rule is the gate itself, checked every `check_every` epochs on validation
+    cases that are neither trained on nor scored.
+
+    Returns the number of epochs trained. Raises SystemExit if no check passes
+    within `max_epochs`.
     """
+    y_raw = y   # unstandardised: gate_values standardises with these itself
     model.train()
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=0.01)
     xb_all = torch.from_numpy(x).float()
@@ -123,7 +137,7 @@ def train_until_learned(model, x, y, device, epochs: int, lr: float, batch: int 
         y[:, 1:] = (y[:, 1:] - mu) / sd
     yb_all = torch.from_numpy(y).float()
     n = len(xb_all)
-    for epoch in range(epochs):
+    for epoch in range(max_epochs):
         perm = torch.randperm(n)
         total = 0.0
         for s in range(0, n, batch):
@@ -142,10 +156,22 @@ def train_until_learned(model, x, y, device, epochs: int, lr: float, batch: int 
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             opt.step()
-            total += float(loss) * len(idx)
+            total += float(loss.detach()) * len(idx)
         log.info("  epoch %2d  loss %.4f", epoch, total / n)
-    model.eval()
-    return model
+        if (epoch + 1) % check_every == 0:
+            model.eval()
+            with torch.no_grad():
+                out = torch.cat([model(torch.from_numpy(xv[s:s + batch]).float().to(device)).cpu()
+                                 for s in range(0, len(xv), batch)]).numpy()
+            model.train()
+            auroc, ratio = gate_values(out, yv, y_raw)
+            log.info("  validation after epoch %d: AUROC %.4f | height MAE ratio %.4f",
+                     epoch + 1, auroc, ratio)
+            if auroc >= MIN_AUROC and ratio <= MAX_HEIGHT_RATIO:
+                model.eval()
+                return epoch + 1
+    raise SystemExit(f"not learned on the validation cases in {max_epochs} epochs. "
+                     "No ceiling is reported from a model that has not learned the task.")
 
 
 def gate_values(out: np.ndarray, ys: np.ndarray, y_train: np.ndarray) -> tuple[float, float]:
@@ -191,8 +217,9 @@ def main(argv=None) -> None:
     shap_samples = opts["gradient_shap"]["n_samples"]
 
     x, y = make_tube_dataset(N_TRAIN, seed=0, shape=SHAPE)
+    xv, yv = make_tube_dataset(N_VAL, seed=50_000, shape=SHAPE)
     xs, ys = make_tube_dataset(N_SCORE, seed=90_000, shape=SHAPE)
-    n_train_tube, n_score_tube = int((y[:, 0] > 0.5).sum()), int((ys[:, 0] > 0.5).sum())
+    n_train_tube, n_val_tube, n_score_tube = (int((t[:, 0] > 0.5).sum()) for t in (y, yv, ys))
     tube_fraction = float(tube_mask(np.array([1]), shape=SHAPE).mean())
 
     log.info("command: %s", " ".join([Path(sys.executable).name, *sys.argv]))
@@ -200,14 +227,18 @@ def main(argv=None) -> None:
     log.info("python %s | torch %s | GPU %s | device %s",
              env["python"], env["torch"], env["gpu"], device)
     log.info("IG: %d steps | GradientSHAP: %d samples", ig_steps, shap_samples)
-    log.info("%d of %d training cases and %d of %d scoring cases have a tube",
-             n_train_tube, N_TRAIN, n_score_tube, N_SCORE)
+    log.info("%d of %d training, %d of %d validation and %d of %d scoring cases have a tube",
+             n_train_tube, N_TRAIN, n_val_tube, N_VAL, n_score_tube, N_SCORE)
+    log.info("training: LR %g constant, batch %d; validation gate every %d epochs, at most %d",
+             LR, BATCH, CHECK_EVERY, MAX_EPOCHS)
     log.info("tube fraction of the patch: %.4f%%", 100 * tube_fraction)
 
     model = build_model(cfg.model, img_size=SHAPE[0]).to(device)
     log.info("%s: %.2fM params", cfg.model.name,
              sum(p.numel() for p in model.parameters()) / 1e6)
-    train_until_learned(model, x, y, device, EPOCHS, LR, batch=BATCH)
+    epochs_trained = train_until_learned(model, x, y, xv, yv, device, MAX_EPOCHS, LR,
+                                         batch=BATCH, check_every=CHECK_EVERY)
+    log.info("learned on validation after %d epochs", epochs_trained)
     model.eval()
 
     # REFUSE TO REPORT A CEILING FROM A MODEL THAT HAS NOT LEARNED THE TUBE.
@@ -231,7 +262,10 @@ def main(argv=None) -> None:
         "ig_steps": ig_steps, "shap_samples": shap_samples, "ig_reference": "blur",
         "shap_baselines": N_BASELINES, "target": "available_height_mm",
         "target_index": TARGET, "topk": TOPK, "n_train": N_TRAIN, "n_score": N_SCORE,
-        "n_scored": n_score_tube, "epochs": EPOCHS, "lr": LR, "seed": cfg.seed,
+        "n_scored": n_score_tube,
+        "epochs": epochs_trained, "max_epochs": MAX_EPOCHS, "check_every": CHECK_EVERY,
+        "n_val": N_VAL, "val_seed": 50_000,
+        "lr": LR, "seed": cfg.seed,
         "heldout_auroc": auroc, "height_mae_ratio": ratio,
         "code_version": env["code_version"], "git_commit": env["git_commit"],
     }
