@@ -53,16 +53,19 @@ task:
 # so changing a number here and re-scoring takes seconds. Nothing needs
 # reprocessing.
 #
-# Sources, to be confirmed by the project guide before publication:
+# Sources. These are published defaults, cited in the report and the paper;
+# they are not a clinical sign-off for any patient:
 #   mandible  10 mm implant + 2 mm safety zone above the inferior alveolar
 #             canal. The 2 mm zone is the consensus figure (Greenstein & Tarnow,
 #             J Periodontol 2006); Renton (2010) argues it can be inadequate
 #             because the drill runs ~1.5 mm past the implant, so treat 12 mm as
 #             a floor rather than a comfortable margin.
 #   maxilla   10 mm residual bone below the sinus floor is class A of the 1996
-#             Sinus Consensus Conference: standard placement, no augmentation.
+#             Sinus Consensus Conference (Jensen et al., Int J Oral Maxillofac
+#             Implants 1998): standard placement, no augmentation.
 #   width     6 mm bucco-lingual for a conventional 3.75-4 mm implant, leaving
-#             >=1 mm of bone on the buccal and lingual plates.
+#             >=1 mm of bone on the buccal and lingual plates (Misch,
+#             Contemporary Implant Dentistry, 3rd ed., 2008).
 sites:
   min_height_mandible_mm: 12.0
   min_height_maxilla_mm: 10.0

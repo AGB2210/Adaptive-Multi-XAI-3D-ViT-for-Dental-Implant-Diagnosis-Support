@@ -42,7 +42,7 @@ threshold is a re-score of a CSV, not a reprocess of 28 GB.
 | Site localiser | **Trained on fold 0 and in the app.** Validation median position error 1.33 mm against a 3 mm bar set before training; on fold 0's 97 test patients 1.25 mm [1.15, 1.34], and localising adds 0.22 mm [0.11, 0.34] to the height error. Weakest where it matters: 2.83 mm on the 140 test sites that need an implant |
 | Baselines | A CNN was measured on fold 0 of the August run and is ahead there; architecture selection is outside this project's scope, so it is recorded and not pursued. The geometric estimator declines to answer on 81.4% of fold 0's test sites. On the 252 it measures, height MAE is 6.60 mm against a floor of 5.72 for those sites and 3.20 for the October ViT on the same sites; width is 6.68 mm against 4.28 and 2.72; feasibility agreement 0.50 against 0.65. It is worse than predicting the median on both measurements; its per-site rows are kept since v4.0.1 |
 | Result files | **Held as rows**: both runs' pooled predictions (the October run's in `artifacts_sites/results_v4.0.0/rescored_v4.0.1/`, scored against the corrected labels), every explanation run of v4.0.0 on both fold-0 models, the adaptive layer's ablations and runtimes, the localiser's evaluation, the geometric estimator's per-site rows and the matched ceiling control's rows. Not held: the August checkpoints for folds 1-4, and the CNN's rows |
-| Guide sign-off on clinical thresholds | **Pending** |
+| Clinical thresholds | **From published sources, cited**: 12 mm above the canal (Greenstein & Tarnow 2006), 10 mm below the sinus (Jensen et al. 1998), 6 mm width (Misch 2008). Defaults in the config, not a clinical sign-off for any patient |
 
 **The headline result is a negative one, and it is stated here rather than
 buried.** Pooled over all 6,781 sites, the model's feasibility verdict agrees
@@ -474,8 +474,9 @@ sites:
   min_width_mm:            6.0   # 3.75-4 mm implant + >=1 mm each plate
 ```
 
-Sources are cited in the config comments. **They are defaults, not clinical
-sign-off** — the project guide reviews them before publication.
+Sources are cited in the config comments, and in the report and paper. **They
+are published defaults, not a clinical sign-off for any patient**, and a
+clinician who prefers another value changes the config and re-scores.
 
 ## Things that look like improvements and are not
 
