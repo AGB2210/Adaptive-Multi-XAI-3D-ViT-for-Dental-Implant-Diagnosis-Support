@@ -35,13 +35,13 @@ threshold is a re-score of a CSV, not a reprocess of 28 GB.
 | Native-resolution cache builder, patch dataset, training wiring | **Done** — the full cache is built: 522 volumes, 26.4 GB, ~19 min on the rented box, and 14 minutes on a laptop with the disk for it |
 | Pipeline run end to end on real scans | **Done** — all five XAI stages |
 | Test suite | **Green** on Python 3.12, ruff clean — the one version CI gates. Older is refused; newer is not tested |
-| XAI stack on the site task | **Done on both fold-0 models, at v4.0.0, rows held** (`artifacts_sites/results_v4.0.0/`). **Localisation** on 189 test sites whose measured verdict is infeasible: no method points at the canal (rollout's peak lands in it in 2 of 189 on August, none on October; chance is 0.45%). The ranking belongs to the model: Grad-CAM leads on August (1.92) and falls below chance on October (0.48), where attention rollout leads (1.40). Rollout alone puts more mass on the nerve than on the jawbone, on both. **Randomisation**, over ten draws of random weights: the endpoints of rollout and both Grad-CAM variants change sign between draws, so one draw cannot order them; averaged, Grad-CAM (input) decorrelates (−0.01), Grad-CAM nearly (0.05-0.08) and rollout keeps the most (0.13-0.24). Integrated Gradients (0.75) and GradientSHAP (0.35) barely move between draws. The August claim that rollout alone decorrelates (−0.33) was one draw and is withdrawn. **Deletion and insertion**, mean baseline, deviation score: GradientSHAP is best on both, on both models. **Ceiling control**: made at other settings than the canal scores; a matched re-run is requested |
+| XAI stack on the site task | **Done on both fold-0 models, at v4.0.0, rows held** (`artifacts_sites/results_v4.0.0/`). **Localisation** on 189 test sites whose measured verdict is infeasible: no method points at the canal (rollout's peak lands in it in 2 of 189 on August, none on October; chance is 0.45%). The ranking belongs to the model: Grad-CAM leads on August (1.92) and falls below chance on October (0.48), where attention rollout leads (1.40). Rollout alone puts more mass on the nerve than on the jawbone, on both. **Randomisation**, over ten draws of random weights: the endpoints of rollout and both Grad-CAM variants change sign between draws, so one draw cannot order them; averaged, Grad-CAM (input) decorrelates (−0.01), Grad-CAM nearly (0.05-0.08) and rollout keeps the most (0.13-0.24). Integrated Gradients (0.75) and GradientSHAP (0.35) barely move between draws. The August claim that rollout alone decorrelates (−0.33) was one draw and is withdrawn. **Deletion and insertion**, mean baseline, deviation score: GradientSHAP is best on both, on both models. **Ceiling control**, matched to the canal scores (`scripts/run_ceiling_control.py`, run at `9f3a2fb`, rows in `artifacts_sites/ceiling_control.csv`): on a planted tube of the canal's size, Integrated Gradients' ceiling is 1.48 and GradientSHAP's 2.21. On the real canal Integrated Gradients reaches 98% (August) and 79% (October) of its ceiling, neither separated from 100%; GradientSHAP reaches 29% [24, 33] and 28% [24, 32]. Rollout's and Grad-CAM's ceilings are below chance (0.32, 0.12) and bound nothing |
 | Training on the site task | **Two five-fold runs, both pooled.** The October run is the headline: AUROC 0.9506 [0.9389, 0.9615] over 6,781 sites from 486 patients, each scored once by the model that never saw it; height MAE 3.41 mm [3.30, 3.52] against a floor of 6.90, width 2.54 mm [2.47, 2.61] against 3.58 (scored against the v4.0.1 labels). Its fold 0 was trained in October, folds 1-4 in November on a rented RTX PRO 4500. The August run, trained with six impossible 0.0 mm heights among 6,787 rows, is the comparison: compared site by site nothing separates the two (AUROC −0.004 [−0.011, +0.002], height −0.04 mm [−0.11, +0.02]) |
 | Inference app | **Built, tested, and run on both real fold-0 checkpoints** — FastAPI server and browser page, started by `start.bat`. Each loads with its own companion files, analyses held-out patients with or without a mask (the trained localiser places the sites when there is none) and explains a site (59 s at the configured settings on a 4 GB laptop GPU); the August model's numbers in the app match the rows its pooling wrote to 0.002 mm. **Until v3.13.0 a calibrated model's "needs an implant" call was not the measured one**: the temperature-scaled probability was compared with a threshold tuned on the unscaled one, which showed 6 of the August model's 170 such sites, and 8 of the October model's 146, as "no implant needed". Its fusion replaces deleted voxels with a blurred copy of the patch (it has no training data to average), and says so |
 | Hand-back from a GPU run | **Rehearsed end to end, from both starting points, with every exit code recorded.** RUNBOOK 4 and 6 on 14 scans: 31 commands, all exit 0, the archive packed by `pack_handback.py`, verified, its tables recomputed by `summarise_results.py`, and its fold-0 files loaded into the app, which analysed a real scan with and without its mask and explained a site at the configured settings (61 s, 1.9 GB of a 4 GB GPU). Then the same from a folder written by the v3.4.0 code: its five checkpoints load, and predict within 0.004 mm of ones trained by the current code. Those are one-epoch models; the rehearsals prove the files fit, and say nothing about a result. Rehearsed again at v3.13.0 on fifteen patients after five of the scripts changed: 31 commands, 29 exit 0, and two calibration steps that exit 1 by design on a split too small to calibrate |
 | Site localiser | **Trained on fold 0 and in the app.** Validation median position error 1.33 mm against a 3 mm bar set before training; on fold 0's 97 test patients 1.25 mm [1.15, 1.34], and localising adds 0.22 mm [0.11, 0.34] to the height error. Weakest where it matters: 2.83 mm on the 140 test sites that need an implant |
 | Baselines | A CNN was measured on fold 0 of the August run and is ahead there; architecture selection is outside this project's scope, so it is recorded and not pursued. The geometric estimator declines to answer on 81.4% of fold 0's test sites. On the 252 it measures, height MAE is 6.60 mm against a floor of 5.72 for those sites and 3.20 for the October ViT on the same sites; width is 6.68 mm against 4.28 and 2.72; feasibility agreement 0.50 against 0.65. It is worse than predicting the median on both measurements; its per-site rows are kept since v4.0.1 |
-| Result files | **Held as rows**: both runs' pooled predictions (the October run's in `artifacts_sites/results_v4.0.0/rescored_v4.0.1/`, scored against the corrected labels), every explanation run of v4.0.0 on both fold-0 models, the adaptive layer's ablations and runtimes, the localiser's evaluation and the geometric estimator's per-site rows. Not held: the August checkpoints for folds 1-4, and the CNN's rows |
+| Result files | **Held as rows**: both runs' pooled predictions (the October run's in `artifacts_sites/results_v4.0.0/rescored_v4.0.1/`, scored against the corrected labels), every explanation run of v4.0.0 on both fold-0 models, the adaptive layer's ablations and runtimes, the localiser's evaluation, the geometric estimator's per-site rows and the matched ceiling control's rows. Not held: the August checkpoints for folds 1-4, and the CNN's rows |
 | Guide sign-off on clinical thresholds | **Pending** |
 
 **The headline result is a negative one, and it is stated here rather than
@@ -76,7 +76,10 @@ over the 189 patches scored in the corrected run its median share of the patch
 is **0.469%**. An
 edge detector cannot find it by accident — but a token spans 2.4 mm and the
 canal is under 3 mm across, which is the resolution caveat §C8i.5 of `REPORT.md`
-attaches to every enrichment figure.
+attaches to every enrichment figure. `scripts/run_ceiling_control.py` measures
+that bound: it plants a dark tube of the canal's size in synthetic patches,
+trains until the model has learned it, and scores each method exactly as
+`run_localization.py` scores the canal (RUNBOOK 4g).
 
 ## Quick start
 
@@ -174,8 +177,8 @@ from the same function the run scripts print with. No checkpoint or GPU needed.
    chart works from the keyboard: left and right along the arch, Enter to open
    a tooth.
 4. **Explain** — the adaptive layer on one site: the confidence gate routes it
-   to attention rollout alone or to all four methods with agreement-weighted
-   fusion, and the fusion weights, IG completeness error and SHAP standard
+   to attention rollout alone or to all four methods, fused with weights from
+   each map's insertion AUC, and the fusion weights, IG completeness error and SHAP standard
    error are shown with the maps. The same per-input scores also name the
    single top-ranked method, and whether it beat the fusion on the held-out
    metric is shown beside it; `app.xai.adaptive_mode` in `configs/app.yaml`
@@ -218,8 +221,8 @@ field against the tensor shapes.
 
 |  | detail | field of view | samples |
 |---|---|---|---|
-| 128³ @ 1.0 mm | 3.3× blurred | whole head | 532 |
-| 256³ @ 0.5 mm | 1.7× blurred | whole head | 532 |
+| 128³ @ 1.0 mm | 3.3× blurred | whole head | 522 |
+| 256³ @ 0.5 mm | 1.7× blurred | whole head | 522 |
 | **96³ @ 0.3 mm** | **native** | one tooth site | **6,781** |
 
 The patch is sharper *and* 19× smaller than the 256³ volume. The structure the
@@ -294,7 +297,8 @@ v1.0.0 can be compared with anything measured after it. See `REPORT.md` C8c.
 **v3.0.0** replaces the `feasible` classification head with two millimetre heads.
 `feasible` is now computed from the predictions and the config, so revising the
 12 mm rule is a re-score rather than five folds of retraining -- which matters,
-because that rule moves a third of the answers. Results are again incomparable
+because a 2 mm change to it moves the verdict at about one site in six that
+needs an implant. Results are again incomparable
 with what came before, and the config schema, `predict`, and `Trainer` all
 changed signature.
 
@@ -343,7 +347,8 @@ height rule 12 mm -> 416 infeasible (57.9%)
 height rule 14 mm -> 525 infeasible (73.0%)
 ```
 
-A 2 mm revision moves a third of the answers. As a classifier that revision costs
+A 2 mm revision changes the verdict at about one site in six of those 719 (122
+down, 109 up). As a classifier that revision costs
 five folds of retraining; predicting millimetres it costs a re-score, and
 `train.py` prints the whole sweep as a result rather than a risk. This is the
 project's own rule -- *thresholds are configuration, never code* -- applied to
@@ -427,7 +432,8 @@ scripts/       build_implant_labels, build_site_cache, train, evaluate,
                compare_gradcam_tokens (needs no dataset),
                pack_handback (check a run against the app, pack it, verify it),
                summarise_results (every table, recomputed from a run's files),
-               build_localiser_cache, train_localiser, eval_localiser
+               build_localiser_cache, train_localiser, eval_localiser,
+               run_ceiling_control (the achievable ceiling; needs no dataset)
 ```
 
 ### The superseded detection pipeline

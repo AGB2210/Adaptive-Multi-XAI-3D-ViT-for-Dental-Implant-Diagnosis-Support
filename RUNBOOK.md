@@ -20,7 +20,8 @@ For each tooth position in a CBCT scan, the model predicts three things:
 
 **Feasibility is not predicted — it is computed afterwards**, from the two
 millimetre outputs and the thresholds in the config. That is deliberate: the
-12 mm rule moves a third of the answers, and applying it at inference means
+12 mm rule decides the verdict -- a 2 mm change to it moves about one site in
+six that needs an implant -- and applying it at inference means
 revising it is a re-score rather than five folds of retraining. `train.py`
 prints the whole threshold sweep.
 
@@ -243,9 +244,9 @@ that are still not held as files:**
 > **All three came back (19 November).** October folds 1-4 were trained at
 > v4.0.0 and pooled with October's fold 0; the explainability rows were remade
 > at v4.0.0 on both fold-0 models; the fold-0 localiser was trained and
-> evaluated. The table below is kept as the request it was. A new run now has
-> one job outstanding, the matched ceiling control, and its settings are fixed
-> in the message that asks for it, not here.
+> evaluated. The table below is kept as the request it was. The one job left
+> after that, the matched ceiling control, came back on 20 November and is now
+> step 4g.
 
 | | What | Why it is wanted |
 |---|---|---|
@@ -381,7 +382,8 @@ Localisation and the ceiling control reproduce as reported (Grad-CAM 1.92,
 attention rollout 1.60, Integrated Gradients 1.45, GradientSHAP 0.69). Compared
 on the same cases, Grad-CAM leads attention rollout by 0.23 [0.01, 0.40], which
 does not survive allowing for the six comparisons made: still no best
-localiser. The ceiling control's script is not in this repository yet.
+localiser. The ceiling control's script was not in this repository then; it
+is now (4g), and its matched run replaces the August ceiling.
 
 **Two of those rows were then found to rest on a fault in the script that made
 them** (`REPORT.md` C8r), on 12 October:
@@ -713,6 +715,10 @@ same `regression_metrics` and `threshold_sensitivity` as the model:
 python scripts/run_geometric_baseline.py --config configs/sites.yaml --fold 0 --split val
 ```
 
+That scores fold 0's validation split, which is safe to spend. The figures
+below are its test split, scored once after every fold was trained:
+`--split test`.
+
 It reads only cached CT intensities, never a segmentation mask -- which matters,
 because the ground-truth labels come from the mask, and an estimator that read
 the mask too would reproduce them and prove nothing. If it lands near the ViT,
@@ -829,6 +835,45 @@ Check the orientation line too. The app turns a scan over on the localiser's
 word only if this checkpoint was at least 95% correct on orientation on its
 validation patients (`app.min_orientation_accuracy`); below that it keeps the
 default and says so on every result.
+
+### 4g. The achievable-ceiling control — no dataset, any CUDA GPU
+
+The enrichment in 4d cannot be read on its own: a token spans 2.4 mm and the
+canal is under one token across, so a low score may be the method or the
+resolution. This control measures the bound. It plants a dark tube of the
+canal's cross section in synthetic 96³ patches, trains the site ViT until it
+has learned the task, and scores each method exactly as `run_localization.py`
+scores the canal: the same ensemble from the config, the height output, the
+same `topk`.
+
+```bash
+python scripts/run_ceiling_control.py --config configs/sites.yaml 2>&1 | tee ceiling.log
+```
+
+**It takes no other option and refuses to run on uncommitted changes.** Every
+setting is a constant in the script or comes from the config, so the number
+reproduces from one commit.
+
+Training stops when the validation cases pass the gate, checked every 5 epochs
+up to 200. Those are 32 cases that are neither trained on nor scored, and the
+gate is AUROC ≥ 0.85 for the tube and a height error at most half that of
+predicting the median. The 64 scoring cases must then pass the same gate
+before any attribution. Read three things in the log:
+
+- **The validation lines.** The loss sits near 1.7, which is what a constant
+  prediction scores, for about 30 epochs before the model learns. That is
+  normal, and it is why the rule is "until learned" and not a number: a fixed
+  30 epochs stopped one run on the plateau.
+- **The scoring gate.** If either check fails, there is no CSV, by design.
+- **The per-method table.** It ends with the methods' median enrichment, which
+  is the ceiling.
+
+Measured at `9f3a2fb` on an RTX PRO 4500: learned after 50 epochs; scoring
+AUROC 0.981, height ratio 0.41; about 5 minutes in all. The ceilings are
+Integrated Gradients 1.48 and GradientSHAP 2.21, against rollout 0.32 and
+Grad-CAM 0.12, which are below chance and bound nothing. Rows are in
+`artifacts_sites/ceiling_control.csv`, with `ceiling_control.log`. The earlier,
+unmatched August rows are kept as `ceiling_control_august_unmatched.csv`.
 
 ### Anything produced before v3.1.0 has to be re-run
 
@@ -1023,6 +1068,7 @@ artifacts_sites/results_ablations*.csv, results_pareto*  4d   run_adaptive.py
 artifacts_sites/calibration/, figures/                   4d
 artifacts_sites/results_geometric_baseline_fold*.json    4e
 artifacts_sites/localiser_runs/cv_fold*/eval_test.json   4f   and end_to_end_test.csv beside it
+artifacts_sites/ceiling_control.csv, ceiling.log          4g   run_ceiling_control.py, with its log
 ```
 
 **`patient_id` must hold a patient.** It should read `ToothFairy3F_011`, never
@@ -1116,6 +1162,6 @@ anywhere. `README.md`, "The app", has the rest.
 
 ## 8. If you get stuck
 
-`HANDOFF.md` is the full technical briefing and `REPORT.md` Part C is the
-detailed log of the current task, including why each decision was made. Both
-live alongside the code repository rather than inside it.
+`REPORT.md` Part C is the detailed log of the current task, including why each
+decision was made. It lives alongside the code repository rather than inside
+it, as does the record of the final audit.

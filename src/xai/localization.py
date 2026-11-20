@@ -42,9 +42,11 @@ other, and to the per-voxel methods only with that stated.
 An achievable-ceiling control is what would put a scale under these numbers: run
 the same methods on the synthetic planted-signal task, where the correct answer
 is known exactly, and report enrichment relative to what each method can reach
-at its own resolution. Without it, "3.2x enrichment" has no denominator. It was
-run on 30-31 August from a script that is not in this repository
-(`REPORT.md` C8m), so there is still no implementation here to re-run it with.
+at its own resolution. Without it, "3.2x enrichment" has no denominator. A first
+version was run on 30-31 August from a script that was not in this repository
+(`REPORT.md` C8m), at other settings than the canal scores. Since v4.0.2 the
+control is `scripts/run_ceiling_control.py`. It scores the canal's own ensemble,
+output and `topk` on a planted tube, and the matched run is in RUNBOOK 4g.
 
 BUT IT CANNOT BE BUILT ON THE EXISTING PLANTED SIGNAL UNCHANGED. Enrichment is
 bounded by resolution, so a ceiling transfers between two targets only if they
@@ -61,7 +63,8 @@ tube. A ceiling measured on the blob would come out optimistic, and every real
 method -- GradCAM and rollout worst -- would be scored against a bar their
 resolution never allowed them to reach.
 
-Whoever writes the control must plant a TUBE with the canal's cross section.
+The control plants a TUBE with the canal's cross section (`tests/synthetic.py`,
+pinned in `tests/test_ceiling_control.py`).
 `tests/test_localization.py::TestTheCeilingControlPremise` pins both numbers so
 the premise is checked rather than assumed. The second premise, that the
 synthetic millimetre heads are trained on lengths rather than on 0/1, does
