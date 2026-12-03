@@ -1,0 +1,37 @@
+cff-version: 1.2.0
+message: "If you use this code or its results, please cite the paper below."
+title: "Adaptive Multi-XAI 3D ViT for Dental Implant Diagnosis Support"
+type: software
+authors:
+  - given-names: "Akash Ganesh"
+    family-names: "Bhat"
+    affiliation: "PES University"
+  - given-names: "Akshay Kumar"
+    family-names: "K"
+    affiliation: "PES University"
+  - given-names: "Anirudha"
+    family-names: "Rao"
+    affiliation: "PES University"
+  - given-names: "Anish"
+    affiliation: "PES University"
+repository-code: "https://github.com/AGB2210/Adaptive-Multi-XAI-3D-ViT-for-Dental-Implant-Diagnosis-Support"
+license: PolyForm-Noncommercial-1.0.0
+keywords:
+  - explainable artificial intelligence
+  - vision transformer
+  - cone beam computed tomography
+  - dental implant planning
+preferred-citation:
+  type: article
+  title: "Adaptive Multi-Method Explainability for a 3D Vision Transformer in Dental Implant Site Assessment"
+  year: 2026
+  authors:
+    - given-names: "Akash Ganesh"
+      family-names: "Bhat"
+    - given-names: "Akshay Kumar"
+      family-names: "K"
+    - given-names: "Anirudha"
+      family-names: "Rao"
+    - given-names: "Anish"
+    - given-names: "Agha Alfi"
+      family-names: "Mirza"

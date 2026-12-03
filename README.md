@@ -603,3 +603,10 @@ python -m venv --system-site-packages .venv-e2e
 ```
 
 The installed Edge or Chrome is used, so `playwright install` is not needed.
+
+## Licence and citation
+
+The code is released under the [PolyForm Noncommercial License 1.0.0](LICENSE):
+research, teaching and personal use are permitted, commercial use is not. If
+you use it, please cite the paper listed in [CITATION.cff](CITATION.cff)
+(GitHub shows it under "Cite this repository").
