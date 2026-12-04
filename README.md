@@ -604,6 +604,20 @@ python -m venv --system-site-packages .venv-e2e
 
 The installed Edge or Chrome is used, so `playwright install` is not needed.
 
+## Trained models and result rows
+
+The trained models and the per-case result rows behind the paper are attached
+to the release
+[models-v1](https://github.com/AGB2210/Adaptive-Multi-XAI-3D-ViT-for-Dental-Implant-Diagnosis-Support/releases/tag/models-v1):
+- the five October folds, the August run's fold 0 and the site localiser, each
+  with its calibration, validation metrics and patient split;
+- the result rows, from which `scripts/summarise_results.py` recomputes every
+  table without a GPU.
+
+Their checksums are in `SHA256SUMS.txt` on the release. They were trained on
+ToothFairy3, which is licensed CC BY-SA 4.0, and are released under
+[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+
 ## Licence and citation
 
 The code is released under the [PolyForm Noncommercial License 1.0.0](LICENSE):
